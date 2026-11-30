@@ -13,12 +13,16 @@ defmodule Mix.Tasks.AshCompliance.ExportOscal do
 
   use Mix.Task
 
-  @requirements ["app.start"]
+  # The host's config and its repo, not the host application: see
+  # Mix.AshCompliance.with_repo/1.
+  @requirements ["app.config"]
 
   @shortdoc "Exports a catalog or profile as an OSCAL JSON document"
 
   @impl Mix.Task
-  def run(args) do
+  def run(args), do: Mix.AshCompliance.with_repo(fn -> run_with_repo(args) end)
+
+  defp run_with_repo(args) do
     {opts, _positional} =
       OptionParser.parse!(args, strict: [type: :string, id: :string, to: :string])
 

@@ -1,0 +1,14 @@
+[
+  {
+    "law": "11",
+    "file": "lib/ash_compliance/projector.ex",
+    "text": "def handle_event(%{action: unquote(action)} = event, current_row) do",
+    "reason": "Reviewed 2026-11-30, false positive. This is the projector callback AshCompliance.Projector generates for the event-log projector engine (handle_event/1,2 over a stored event), not a LiveView event handler: no client can send it anything. The judge matches the function name only."
+  },
+  {
+    "law": "11",
+    "file": "lib/ash_compliance/web/ruleset_editor_live.ex",
+    "text": "def handle_event(\"field\", params, socket) do",
+    "reason": "Reviewed 2026-11-30, false positive. Every handler that reads or writes data calls the host domain's code interface with the operator's actor and authorize?: true (RulesetEditorLive.Impl.call_opts/1), so the host's policies decide each one; the others only edit the session's in-memory buffer. The judge looks for Ash.can? in the file and finds none, because authorization happens in the actions."
+  }
+]

@@ -135,6 +135,16 @@ Requires Elixir 1.20 or later.
 
 ### Changed:
 
+- The ruleset editor no longer makes an atom from typed text. A fact name, a
+  `one_of` value, an atom-typed value or a `$variable` must already be an
+  atom, and a predicate must name a fact the rule set declares; anything else
+  is refused with a diagnostic in the editor and nothing is saved. A save the
+  editor cannot build is now shown as a refusal instead of crashing the
+  LiveView.
+- `mix ash_compliance.import_oscal` and `mix ash_compliance.export_oscal`
+  require `app.config` and start only the configured repo, instead of starting
+  the whole host application.
+
 - **Contract change: a passed `AshRules.Ir.Bundle` is normalised to its stored
   spelling.** `AshCompliance.status_for/2` (`:bundle`) and
   `AshCompliance.Projector.translate/4` put an IR bundle through the IR codec
