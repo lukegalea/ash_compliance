@@ -137,6 +137,73 @@ defmodule AshCompliance.OwnershipFreshnessTest do
     assert_unknown(eval(%{}, [newer, stale]), :stale)
   end
 
+  describe "a producer with an open failure" do
+    defp failure(overrides) do
+      Map.merge(
+        %{
+          control_id: "CC6.1",
+          producer: @producer,
+          status: :noncompliant,
+          resolved_at: nil
+        },
+        overrides
+      )
+    end
+
+    test "its fresh evidence does not count while the failure is open" do
+      fresh = artifact(@producer, hours_ago(1))
+      failing = Freshness.failing([failure(%{})])
+      assert failing == %{"CC6.1" => [@producer]}
+
+      assert_unknown(
+        Freshness.evaluate_row("CC6.1", row("CC6.1", %{}), [fresh], @now, failing["CC6.1"]),
+        :open_failure
+      )
+
+      assert_unknown(
+        Freshness.evaluate_row("CC6.1", row("CC6.1", %{}), [], @now, failing["CC6.1"]),
+        :open_failure
+      )
+    end
+
+    test "a resolved failure, another status, no producer or another producer is no failure" do
+      for finding <- [
+            failure(%{resolved_at: hours_ago(1)}),
+            failure(%{status: :compliant}),
+            failure(%{status: :unknown}),
+            failure(%{status: :error}),
+            failure(%{producer: nil}),
+            failure(%{producer: "  "})
+          ] do
+        assert Freshness.failing([finding]) == %{}
+      end
+
+      other = Freshness.failing([failure(%{producer: "module:Other"})])
+      fresh = artifact(@producer, hours_ago(1))
+
+      assert %{state: :evidenced} =
+               Freshness.evaluate_row(
+                 "CC6.1",
+                 row("CC6.1", %{}),
+                 [fresh],
+                 @now,
+                 other["CC6.1"]
+               )
+    end
+
+    test "a failure of one source leaves a row with two sources unknown" do
+      both = row("CC6.1", %{"operating_process" => "process:Review"})
+      artifacts = [artifact(@producer, hours_ago(1)), artifact("process:Review", hours_ago(1))]
+
+      assert %{state: :evidenced} = Freshness.evaluate_row("CC6.1", both, artifacts, @now)
+
+      assert_unknown(
+        Freshness.evaluate_row("CC6.1", both, artifacts, @now, [@producer]),
+        :open_failure
+      )
+    end
+  end
+
   test "an artifact from a producer the row does not declare is unknown" do
     assert_unknown(eval(%{}, [artifact("module:Other", hours_ago(1))]), :no_evidence)
   end

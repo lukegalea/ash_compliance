@@ -316,3 +316,9 @@ A producer that can run outside production passes `environment_class:` to
 `Evidence.record/4`, in the Boundary's terms (`:production` or
 `:non_production`). The sweep never counts a `:non_production` artifact, so
 never mark a test or staging run `:production` to make a control fresh.
+
+A producer that files a finding when its own run fails sets the finding's
+`producer` to the collector its artifacts carry, and resolves the finding when
+a later run passes. While the finding is open and `:noncompliant`, the sweep
+counts none of that producer's evidence for the control, so an earlier pass
+never outlives a newer failure.

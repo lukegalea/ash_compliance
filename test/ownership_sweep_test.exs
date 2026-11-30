@@ -232,6 +232,56 @@ defmodule AshCompliance.OwnershipSweepTest do
       assert freshness_finding(org, "CC6.1").resolved_at == nil
     end
 
+    test "an open failure of the producer keeps its fresh evidence from counting", %{org: org} do
+      record!(org, "CC6.1")
+      {:ok, results} = sweep(org, controls_file())
+      assert %{state: :evidenced} = Enum.find(results, &(&1.criterion == "CC6.1"))
+
+      # The producer's own later verdict: a failure, filed as a finding that names it.
+      grain = %{
+        organization_id: org,
+        control_id: "CC6.1",
+        subject_type: "producer_run",
+        subject_id: "latest"
+      }
+
+      {:ok, failure} = Domain.upsert_finding_grain(grain, authorize?: false)
+
+      {:ok, failure} =
+        Domain.apply_finding_ops(
+          failure,
+          [
+            {:set, :status, :noncompliant},
+            {:set, :producer, @producer},
+            {:set, :resolved_at, nil}
+          ],
+          authorize?: false
+        )
+
+      assert failure.producer == @producer
+
+      {:ok, results} = sweep(org, controls_file())
+
+      assert %{state: :unknown, reason: :open_failure} =
+               Enum.find(results, &(&1.criterion == "CC6.1"))
+
+      assert %{resolved_at: nil, explanation: "open_failure: " <> _} =
+               freshness_finding(org, "CC6.1")
+
+      # Newer evidence does not count while the failure is open.
+      record!(org, "CC6.1", collected_at: @now)
+      {:ok, results} = sweep(org, controls_file())
+      assert %{reason: :open_failure} = Enum.find(results, &(&1.criterion == "CC6.1"))
+
+      # Resolved, the evidence counts again.
+      {:ok, _} =
+        Domain.apply_finding_ops(failure, [{:set, :resolved_at, @now}], authorize?: false)
+
+      {:ok, results} = sweep(org, controls_file())
+      assert %{state: :evidenced} = Enum.find(results, &(&1.criterion == "CC6.1"))
+      assert freshness_finding(org, "CC6.1").resolved_at
+    end
+
     test "fresh evidence resolves the finding but never says compliant", %{org: org} do
       {:ok, _} = sweep(org, controls_file())
       assert freshness_finding(org, "CC6.1").resolved_at == nil
