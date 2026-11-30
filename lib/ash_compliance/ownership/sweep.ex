@@ -26,6 +26,16 @@ defmodule AshCompliance.Ownership.Sweep do
   through the event log, so a projector rebuild does not reproduce them. The
   next sweep restores them.
 
+  ## A producer's open failure
+
+  A finding that names a `producer` and is open and `:noncompliant` records that
+  producer's latest verdict on the control as a failure. While it is open, the
+  sweep counts none of that producer's evidence for the control
+  (`Freshness.failing/1`), so the criterion is `:unknown` with reason
+  `:open_failure` and its freshness finding is raised. When the producer's
+  failure is resolved, its evidence counts again. A sweep that cannot read the
+  organization's findings fails rather than evaluate without them.
+
   ## Silencing
 
   The only way to silence a criterion is a `PolicyOverride` waiver for
@@ -57,6 +67,7 @@ defmodule AshCompliance.Ownership.Sweep do
     ash_opts = [actor: opts[:actor], authorize?: Keyword.get(opts, :authorize?, false)]
 
     with {:ok, artifacts} <- load_artifacts(organization_id, categories, opts, ash_opts),
+         {:ok, findings} <- Domain.findings_for_organization(organization_id, ash_opts),
          {:ok, overrides} <-
            Domain.valid_policy_overrides(
              organization_id,
@@ -69,10 +80,12 @@ defmodule AshCompliance.Ownership.Sweep do
         |> Freshness.evaluate_all(artifacts,
           categories: categories,
           now: now,
-          overrides: overrides
+          overrides: overrides,
+          failing: Freshness.failing(findings)
         )
 
-      with :ok <- file_findings(organization_id, results, now, ash_opts), do: {:ok, results}
+      with :ok <- file_findings(organization_id, results, findings, now, ash_opts),
+           do: {:ok, results}
     end
   end
 
@@ -91,8 +104,8 @@ defmodule AshCompliance.Ownership.Sweep do
     end)
   end
 
-  defp file_findings(organization_id, results, now, ash_opts) do
-    existing = existing_findings(organization_id, ash_opts)
+  defp file_findings(organization_id, results, findings, now, ash_opts) do
+    existing = existing_findings(findings)
 
     Enum.reduce_while(results, :ok, fn result, :ok ->
       case file(organization_id, result, existing, now, ash_opts) do
@@ -102,16 +115,10 @@ defmodule AshCompliance.Ownership.Sweep do
     end)
   end
 
-  defp existing_findings(organization_id, ash_opts) do
-    case Domain.findings_for_organization(organization_id, ash_opts) do
-      {:ok, findings} ->
-        for %{subject_type: "evidence_freshness", subject_id: "control"} = finding <- findings,
-            into: %{},
-            do: {finding.control_id, finding}
-
-      {:error, _} ->
-        %{}
-    end
+  defp existing_findings(findings) do
+    for %{subject_type: "evidence_freshness", subject_id: "control"} = finding <- findings,
+        into: %{},
+        do: {finding.control_id, finding}
   end
 
   # Silenced: leave the finding as it is. Silencing never raises and never

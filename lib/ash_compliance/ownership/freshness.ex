@@ -19,7 +19,11 @@ defmodule AshCompliance.Ownership.Freshness do
   or frequency, no owner, no artifact, an artifact that is stale, future-dated
   or malformed, one collected in a non-production environment (its
   `environment_class` is `:non_production`: it proves the code ran, not that the
-  control operates), or one collected by a producer the row does not declare.
+  control operates), one collected by a producer the row does not declare, or any
+  artifact of a producer with an open failure for the criterion (an unresolved
+  `:noncompliant` finding that names it as its `producer`: the producer's latest
+  verdict is a failure, so its earlier passes no longer show that the control
+  operates).
 
   An `:unknown` result may be silenced only by an override (a waiver) that has
   a named approver and an expiry, and only until that expiry. See `silencer/4`.
@@ -64,31 +68,55 @@ defmodule AshCompliance.Ownership.Freshness do
   maps with `:collector`, `:collected_at` and `:hash`).
 
   Options: `:categories` (default `[:security]`), `:now` (default now),
-  `:overrides` (a list of override maps or structs).
+  `:overrides` (a list of override maps or structs), `:failing` (a map of
+  criterion id to the producers with an open failure for it; see `failing/1`).
   """
   @spec evaluate_all({:ok, map()} | {:error, term()}, map(), keyword()) :: [result()]
   def evaluate_all(loaded, artifacts, opts \\ []) do
     categories = Keyword.get(opts, :categories, [:security])
     now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
     overrides = Keyword.get(opts, :overrides, [])
+    failing = Keyword.get(opts, :failing, %{})
 
     for %{id: id} <- Criteria.in_categories(categories) do
       id
-      |> evaluate_criterion(loaded, Map.get(artifacts, id, []), now)
+      |> evaluate_criterion(loaded, Map.get(artifacts, id, []), now, Map.get(failing, id, []))
       |> silence(overrides, now)
     end
   end
 
-  defp evaluate_criterion(id, {:error, error}, _artifacts, _now),
+  @doc """
+  The producers with an open failure, per criterion, among `findings`: each
+  `:noncompliant` finding with no `resolved_at` that names a `producer`. The
+  `:failing` option of `evaluate_all/3`.
+  """
+  @spec failing([term()]) :: %{String.t() => [String.t()]}
+  def failing(findings) do
+    for finding <- findings,
+        field(finding, :status) in [:noncompliant, "noncompliant"],
+        is_nil(field(finding, :resolved_at)),
+        not blank?(field(finding, :producer)),
+        reduce: %{} do
+      acc ->
+        Map.update(
+          acc,
+          field(finding, :control_id),
+          [field(finding, :producer)],
+          &Enum.uniq([field(finding, :producer) | &1])
+        )
+    end
+  end
+
+  defp evaluate_criterion(id, {:error, error}, _artifacts, _now, _failing),
     do: unknown(id, file_reason(error), ControlFile.describe_error(error))
 
-  defp evaluate_criterion(id, {:ok, %{rows: rows}}, artifacts, now) do
+  defp evaluate_criterion(id, {:ok, %{rows: rows}}, artifacts, now, failing) do
     case Enum.filter(rows, &(is_map(&1) and Map.get(&1, "id") == id)) do
       [] ->
         unknown(id, :no_row, "the control file has no row for this criterion")
 
       [row] ->
-        evaluate_row(id, row, artifacts, now)
+        evaluate_row(id, row, artifacts, now, failing)
 
       _many ->
         unknown(id, :duplicate_row, "the control file has more than one row for this criterion")
@@ -101,13 +129,17 @@ defmodule AshCompliance.Ownership.Freshness do
   defp file_reason(_), do: :control_file_unreadable
 
   @doc """
-  Evaluates one row against the artifacts recorded for it.
+  Evaluates one row against the artifacts recorded for it. `failing` lists the
+  producers with an open failure for the criterion (`failing/1`): none of their
+  artifacts count.
   """
-  @spec evaluate_row(String.t(), term(), [term()], DateTime.t()) :: result()
-  def evaluate_row(id, row, _artifacts, _now) when not is_map(row),
+  @spec evaluate_row(String.t(), term(), [term()], DateTime.t(), [String.t()]) :: result()
+  def evaluate_row(id, row, artifacts, now, failing \\ [])
+
+  def evaluate_row(id, row, _artifacts, _now, _failing) when not is_map(row),
     do: unknown(id, :malformed_row, "the row is not an object")
 
-  def evaluate_row(id, row, artifacts, now) do
+  def evaluate_row(id, row, artifacts, now, failing) do
     class = Map.get(row, "class")
     applicability = Map.get(row, "applicability")
     frequency = Map.get(row, "frequency")
@@ -134,7 +166,7 @@ defmodule AshCompliance.Ownership.Freshness do
 
       true ->
         {:ok, window} = Frequency.window_seconds(frequency)
-        evaluate_sources(id, row, class, artifacts, now, window)
+        evaluate_sources(id, row, class, artifacts, now, window, failing)
     end
   end
 
@@ -146,7 +178,7 @@ defmodule AshCompliance.Ownership.Freshness do
     end
   end
 
-  defp evaluate_sources(id, row, class, artifacts, now, window) do
+  defp evaluate_sources(id, row, class, artifacts, now, window, failing) do
     sources = sources(row, class)
 
     cond do
@@ -160,7 +192,9 @@ defmodule AshCompliance.Ownership.Freshness do
         unknown(id, :no_source, "no evidence producer, operating process or vendor reference")
 
       true ->
-        outcomes = Enum.map(sources, &{&1, source_outcome(&1, artifacts, now, window)})
+        outcomes =
+          Enum.map(sources, &{&1, source_outcome(&1, artifacts, now, window, failing)})
+
         summarise(id, outcomes)
     end
   end
@@ -192,14 +226,17 @@ defmodule AshCompliance.Ownership.Freshness do
     end
   end
 
-  defp source_outcome(source, artifacts, now, window) do
+  defp source_outcome(source, artifacts, now, window, failing) do
     mine = Enum.filter(artifacts, &(field(&1, :collector) == source))
 
-    case mine do
-      [] ->
+    cond do
+      source in failing ->
+        {:unknown, :open_failure}
+
+      mine == [] ->
         {:unknown, :no_evidence}
 
-      _ ->
+      true ->
         classified = Enum.map(mine, &classify(&1, now))
         valid = for {:ok, at} <- classified, do: at
 

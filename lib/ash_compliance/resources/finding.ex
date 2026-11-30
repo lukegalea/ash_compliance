@@ -19,6 +19,12 @@ defmodule AshCompliance.Resources.Finding do
   winning finding message or a summary of what is missing; `first_seen_at`,
   `last_seen_at` and `resolved_at` are derived from event timestamps, so a
   replay of the same events reproduces them exactly.
+
+  `producer`, when set, names the evidence producer whose own failure this
+  finding records: the collector its artifacts carry (`Evidence.record/4`'s
+  `:producer`). While such a finding is open (no `resolved_at`) and
+  `:noncompliant`, the freshness evaluator counts none of that producer's
+  evidence for the control, however recent (`AshCompliance.Ownership.Freshness`).
   """
 
   use Ash.Resource,
@@ -64,6 +70,8 @@ defmodule AshCompliance.Resources.Finding do
     attribute(:bundle_hash, :string, public?: true)
 
     attribute(:rule_ids, {:array, :string}, default: [], public?: true)
+
+    attribute(:producer, :string, public?: true)
 
     timestamps()
   end

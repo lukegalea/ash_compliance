@@ -18,6 +18,19 @@ Requires Elixir 1.20 or later.
 
 ### Added:
 
+- `producer` on findings: the evidence producer whose own failure a finding
+  records. While a finding that names a producer is open (no `resolved_at`) and
+  `:noncompliant`, the freshness evaluator counts none of that producer's
+  evidence for the control, however recent: the criterion is `:unknown` with
+  reason `:open_failure`, and the sweep raises its freshness finding. Resolving
+  the failure lets the evidence count again. `Freshness.failing/1` gives the
+  open failures per criterion, `evaluate_all/3` takes them as `:failing`, and
+  `evaluate_row/5` as its last argument. A finding with no producer changes
+  nothing. A sweep that cannot read the organization's findings now fails
+  instead of evaluating without them. **Adopting:** a host adds the column
+  (`mix ash.codegen`); a producer that files a finding for its own failed run
+  sets `producer` to the collector its artifacts carry.
+
 - Reference schemes a host configures for the control file
   (`AshCompliance.Ownership.ReferenceScheme`,
   `config :ash_compliance, reference_schemes: %{"journey" => MyApp.JourneyReference}`):
