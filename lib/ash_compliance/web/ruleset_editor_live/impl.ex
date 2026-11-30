@@ -442,16 +442,32 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
 
   Enum-typed fields that do not resolve are build refusals rather than silent
   defaults — a bad combining algorithm must not quietly become
-  `deny_overrides`. Everything else (unknown predicates, values that do not
-  type-check, missing metadata) is left for the engine's verifiers, whose
-  diagnostics the editor surfaces verbatim.
+  `deny_overrides`. Everything else (values that do not type-check, missing
+  metadata) is left for the engine's verifiers, whose diagnostics the editor
+  surfaces verbatim.
+
+  The editor never makes an atom from typed text. The IR holds fact names,
+  `one_of` values, atom-typed values and variable names as atoms, and the atom
+  table is never collected, so making one per typed name would let a session
+  grow it without bound. Instead:
+
+    * a fact name, a `one_of` value or an atom-typed value must already be an
+      atom. The host's fact builder emits facts and their values as atoms
+      (`AshCompliance.FactBuilder`), so every one a rule can meet already
+      exists; a name that does not could never match a fact.
+    * a predicate must name a fact declared in this rule set's own rows.
+    * a `$variable` must already be an atom. A variable is a local name with
+      no host counterpart, so the only bound on it is the names the
+      application already knows — the ones its compiled rule sets and stored
+      revisions use.
+
+  Each refusal is a diagnostic naming the text, never a crash or a default.
   """
   def build_bundle(editor) do
     with :ok <- check_combining(editor.combining),
-         {:ok, facts} <- build_facts(editor.facts) do
+         {:ok, facts} <- build_facts(editor.facts),
+         {:ok, rules} <- build_rules(editor.rules, facts) do
       schema = AshRules.Ir.FactSchema.new(facts)
-      types = Map.new(facts, fn fact -> {fact.name, fact.type} end)
-      rules = build_rules(editor.rules, types)
 
       {:ok,
        Bundle.new(rules, schema, combining: existing_atom(editor.combining, :deny_overrides))}
@@ -465,57 +481,72 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
   end
 
   defp build_facts(fact_states) do
-    {facts, errors} =
-      fact_states
-      |> Enum.map(&Map.put(&1, :name, String.trim(&1.name)))
-      |> Enum.reject(&blank?(&1.name))
-      |> Enum.map_reduce([], fn fact, errors ->
-        type = existing_atom(fact.type, nil)
-        missing = missing_value(fact.missing)
+    fact_states
+    |> Enum.map(&Map.put(&1, :name, String.trim(&1.name)))
+    |> Enum.reject(&blank?(&1.name))
+    |> Enum.map(&build_fact/1)
+    |> collect()
+  end
 
-        cond do
-          type == nil or type not in AshRules.Ir.Fact.types() ->
-            {nil,
-             errors ++
-               [
-                 "fact #{fact.name}: type #{inspect(fact.type)} is not one of #{inspect(@type_options)}"
-               ]}
+  defp build_fact(fact) do
+    type = existing_atom(fact.type, nil)
+    missing = missing_value(fact.missing)
+    {one_of, unknown_values} = one_of_values(fact.one_of)
 
-          missing == :bad_missing ->
-            {nil,
-             errors ++
-               [
-                 "fact #{fact.name}: missing semantics #{inspect(fact.missing)} is not one of #{inspect(@missing_options)}"
-               ]}
+    cond do
+      type == nil or type not in AshRules.Ir.Fact.types() ->
+        {:error,
+         [
+           "fact #{fact.name}: type #{inspect(fact.type)} is not one of #{inspect(@type_options)}"
+         ]}
 
-          true ->
-            {AshRules.Ir.Fact.new(
-               String.to_atom(fact.name),
-               type,
-               one_of: one_of_values(fact.one_of),
-               missing: missing,
-               description: blank_to_nil(fact.description)
-             ), errors}
-        end
-      end)
+      missing == :bad_missing ->
+        {:error,
+         [
+           "fact #{fact.name}: missing semantics #{inspect(fact.missing)} is not one of #{inspect(@missing_options)}"
+         ]}
 
-    facts = Enum.reject(facts, &is_nil/1)
+      known_atom(fact.name) == :error ->
+        {:error,
+         [
+           "fact #{inspect(fact.name)} is not a fact this application knows: " <>
+             "declare only facts the host's fact builder emits"
+         ]}
 
-    if errors == [] do
-      {:ok, facts}
-    else
-      {:error, errors}
+      unknown_values != [] ->
+        {:error,
+         Enum.map(unknown_values, fn value ->
+           "fact #{fact.name}: one_of value #{inspect(value)} is not a value this application knows"
+         end)}
+
+      true ->
+        {:ok, name} = known_atom(fact.name)
+
+        {:ok,
+         AshRules.Ir.Fact.new(
+           name,
+           type,
+           one_of: one_of,
+           missing: missing,
+           description: blank_to_nil(fact.description)
+         )}
     end
   end
 
-  defp one_of_values("") do
-    nil
-  end
+  # The resolved values, and the typed ones that resolve to no atom.
+  defp one_of_values(""), do: {nil, []}
 
   defp one_of_values(one_of) do
     one_of
     |> String.split(",", trim: true)
-    |> Enum.map(&(String.trim(&1) |> String.to_atom()))
+    |> Enum.map(&String.trim/1)
+    |> Enum.reduce({[], []}, fn text, {values, unknown} ->
+      case known_atom(text) do
+        {:ok, value} -> {[value | values], unknown}
+        :error -> {values, [text | unknown]}
+      end
+    end)
+    |> then(fn {values, unknown} -> {Enum.reverse(values), Enum.reverse(unknown)} end)
   end
 
   defp missing_value("false"), do: false
@@ -523,24 +554,41 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
   defp missing_value("no_fact"), do: :no_fact
   defp missing_value(_), do: :bad_missing
 
-  defp build_rules(rule_states, types) do
+  defp build_rules(rule_states, facts) do
+    declared = Map.new(facts, fn fact -> {Atom.to_string(fact.name), fact} end)
+
     rule_states
     |> Enum.reject(&blank?(&1.id))
-    |> Enum.map(fn rule ->
-      AshRules.Ir.Rule.new(
-        id: String.trim(rule.id),
-        name: blank_to_nil(rule.name) || String.trim(rule.id),
-        severity: existing_atom(rule.severity, nil),
-        applicability: build_predicates(rule.requires, :has, types),
-        failure_conditions: build_predicates(rule.fails, :neg, types),
-        outcome:
-          OutcomeDeclaration.new(
-            outcome_value(rule.outcome),
-            blank_to_nil(rule.gap)
-          ),
-        message: blank_to_nil(rule.message)
-      )
-    end)
+    |> Enum.map(&build_rule(&1, declared))
+    |> collect()
+  end
+
+  defp build_rule(rule, declared) do
+    id = String.trim(rule.id)
+
+    # Both sections are built before either refusal returns, so the operator
+    # sees every diagnostic in the rule at once.
+    sections = [
+      build_predicates(rule.requires, :has, id, declared),
+      build_predicates(rule.fails, :neg, id, declared)
+    ]
+
+    with {:ok, [applicability, failure_conditions]} <- collect(sections) do
+      {:ok,
+       AshRules.Ir.Rule.new(
+         id: id,
+         name: blank_to_nil(rule.name) || id,
+         severity: existing_atom(rule.severity, nil),
+         applicability: applicability,
+         failure_conditions: failure_conditions,
+         outcome:
+           OutcomeDeclaration.new(
+             outcome_value(rule.outcome),
+             blank_to_nil(rule.gap)
+           ),
+         message: blank_to_nil(rule.message)
+       )}
+    end
   end
 
   defp outcome_value(outcome) when outcome in @outcome_options,
@@ -548,39 +596,87 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
 
   defp outcome_value(_outcome), do: :noncompliant
 
-  defp build_predicates(triples, op, types) do
+  defp build_predicates(triples, op, rule_id, declared) do
     triples
     |> Enum.reject(&blank?(&1.fact))
-    |> Enum.map(fn triple ->
-      Predicate.new(
-        op,
-        subject_value(triple.subject),
-        String.to_atom(String.trim(triple.fact)),
-        typed_value(triple.value, types[String.to_atom(String.trim(triple.fact))])
-      )
-    end)
+    |> Enum.map(&build_predicate(&1, op, rule_id, declared))
+    |> collect()
   end
+
+  defp build_predicate(triple, op, rule_id, declared) do
+    fact_name = String.trim(triple.fact)
+
+    case Map.fetch(declared, fact_name) do
+      {:ok, fact} ->
+        subject = subject_value(triple.subject)
+        value = typed_value(triple.value, fact.type)
+
+        case Enum.filter([subject, value], &match?({:error, _}, &1)) do
+          [] ->
+            {:ok, Predicate.new(op, unwrap(subject), fact.name, unwrap(value))}
+
+          refusals ->
+            {:error, Enum.map(refusals, fn {:error, text} -> "rule #{rule_id}: #{text}" end)}
+        end
+
+      :error ->
+        {:error,
+         ["rule #{rule_id}: fact #{inspect(fact_name)} is not declared in this rule set's facts"]}
+    end
+  end
+
+  defp unwrap({:ok, term}), do: term
 
   # A `$name` subject or value is a variable reference, bound by an earlier
   # has clause; anything else is the literal text.
-  defp subject_value("$" <> name), do: Var.new(String.to_atom(name))
-  defp subject_value(value), do: value
+  defp subject_value("$" <> name), do: variable(name)
+  defp subject_value(value), do: {:ok, value}
 
-  defp typed_value("$" <> name, _type), do: Var.new(String.to_atom(name))
-
-  defp typed_value(text, nil), do: String.trim(text)
+  defp typed_value("$" <> name, _type), do: variable(name)
 
   defp typed_value(text, type) do
     text = String.trim(text)
 
     case type do
-      :atom -> String.to_atom(text)
-      :boolean -> boolean_value(text)
-      :integer -> integer_value(text)
-      :float -> float_value(text)
-      :date -> date_value(text)
-      :utc_datetime -> datetime_value(text)
-      _ -> text
+      :atom -> atom_value(text)
+      :boolean -> {:ok, boolean_value(text)}
+      :integer -> {:ok, integer_value(text)}
+      :float -> {:ok, float_value(text)}
+      :date -> {:ok, date_value(text)}
+      :utc_datetime -> {:ok, datetime_value(text)}
+      _ -> {:ok, text}
+    end
+  end
+
+  defp variable(name) do
+    case known_atom(name) do
+      {:ok, atom} -> {:ok, Var.new(atom)}
+      :error -> {:error, "variable $#{name} is not a name this application knows"}
+    end
+  end
+
+  defp atom_value(text) do
+    case known_atom(text) do
+      {:ok, atom} -> {:ok, atom}
+      :error -> {:error, "value #{inspect(text)} is not a value this application knows"}
+    end
+  end
+
+  # The one place typed text becomes an atom: only an atom that already exists.
+  defp known_atom(text) do
+    {:ok, String.to_existing_atom(text)}
+  rescue
+    ArgumentError -> :error
+  end
+
+  # Every result, or every diagnostic when any refused.
+  defp collect(results) do
+    case Enum.flat_map(results, fn
+           {:error, messages} -> messages
+           {:ok, _} -> []
+         end) do
+      [] -> {:ok, Enum.map(results, &unwrap/1)}
+      messages -> {:error, messages}
     end
   end
 
@@ -629,13 +725,17 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
     editor = from_params(state_params)
     {editor, revision_string} = resolve_revision_string(socket, editor)
 
-    with {:ok, bundle} <- build_bundle(editor) do
-      json = Ir.encode!(bundle)
+    case build_bundle(editor) do
+      {:ok, bundle} ->
+        json = Ir.encode!(bundle)
 
-      case Ir.decode(json) do
-        {:ok, _} -> draft_revision(socket, editor, revision_string, bundle, json)
-        {:error, errors} -> refuse(socket, errors, "the rule set does not verify")
-      end
+        case Ir.decode(json) do
+          {:ok, _} -> draft_revision(socket, editor, revision_string, bundle, json)
+          {:error, errors} -> refuse(socket, errors, "the rule set does not verify")
+        end
+
+      {:error, errors} ->
+        refuse(socket, errors, "the rule set was not saved")
     end
   end
 
