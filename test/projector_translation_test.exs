@@ -189,6 +189,47 @@ defmodule AshCompliance.ProjectorTranslationTest do
     assert explanation =~ "nonsense"
   end
 
+  describe "event fact values make no atoms" do
+    test "an atom value outside one_of yields error ops" do
+      value = "compliance_status_#{System.unique_integer([:positive])}"
+      metadata = %{"facts" => [["customer", "status", value]]}
+
+      {:ok, ops} = Projector.translate(event(metadata), finding_row(), @bundle, [])
+
+      assert {:set, :status, :error} in ops
+      {:set, :explanation, explanation} = Enum.find(ops, &match?({:set, :explanation, _}, &1))
+      assert explanation =~ "fact extraction failed"
+      assert explanation =~ "outside one_of"
+      assert_raise ArgumentError, fn -> String.to_existing_atom(value) end
+    end
+
+    test "an unseen atom value is present with another value, never dropped" do
+      facts = fn jurisdiction ->
+        %{
+          "facts" => [
+            ["customer", "status", "active"],
+            ["customer", "jurisdiction", jurisdiction],
+            ["customer", "has_valid_kyc", false],
+            ["customer", "reviewed", true]
+          ]
+        }
+      end
+
+      unseen = "compliance_jurisdiction_#{System.unique_integer([:positive])}"
+
+      {:ok, ops} = Projector.translate(event(facts.(unseen)), finding_row(), @bundle, [])
+
+      # The same ops as for a jurisdiction that is an atom already but not the
+      # one the rule asks for.
+      assert {:ok, ^ops} =
+               Projector.translate(event(facts.("suspended")), finding_row(), @bundle, [])
+
+      refute {:set, :status, :error} in ops
+      refute {:set, :status, :unknown} in ops
+      assert_raise ArgumentError, fn -> String.to_existing_atom(unseen) end
+    end
+  end
+
   test "a control with no rules filed under it is unknown, never compliant" do
     row = %{finding_row(:unknown) | control_id: "no.such.control"}
     {:ok, ops} = Projector.translate(event(), row, @bundle, [])
