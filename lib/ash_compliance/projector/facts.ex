@@ -23,8 +23,12 @@ defmodule AshCompliance.Projector.Facts do
 
   Predicate names are matched against the bundle's fact schema by string —
   no atom is ever created from event payload, and a predicate the schema does
-  not declare is an error, not a silent drop. Values are used as-is
-  (JSON already maps them to the right Elixir terms).
+  not declare is an error, not a silent drop. Values are converted to the
+  fact's declared type by `AshRules.Ir.Fact.decode_value/2`, which makes no
+  atoms either: an `:atom` fact's value outside its `one_of` is an error, and
+  a value of an `:atom` fact without `one_of` that names no existing atom is
+  kept as a value no rule can match (present, never missing). Either error
+  stops extraction, and the projector records error ops for the event.
 
   Hosts with richer event shapes declare an MFA strategy:
 
@@ -81,7 +85,7 @@ defmodule AshCompliance.Projector.Facts do
       {subject, predicate, value}, {:ok, acc} ->
         case Map.fetch(declared, predicate) do
           {:ok, fact} ->
-            case AshRules.Ir.Fact.decode_value(fact.type, value) do
+            case AshRules.Ir.Fact.decode_value(fact, value) do
               {:ok, converted} -> {:cont, {:ok, [{subject, fact.name, converted} | acc]}}
               {:error, reason} -> {:halt, {:error, reason}}
             end
