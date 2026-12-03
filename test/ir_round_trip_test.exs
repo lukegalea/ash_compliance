@@ -149,12 +149,12 @@ defmodule AshCompliance.IrRoundTripTest do
       assert hd(original.applicability).subject == :customer
       assert hd(round_tripped.applicability).subject == "customer"
 
-      # ...while atom *values* — which the fact schema does type — come back
-      # as atoms through the schema's type-directed value decoding.
+      # ...and so do the values of `:atom` facts: the IR holds them as
+      # strings, whether the DSL wrote them as atoms or not.
       value_predicate =
-        Enum.find(round_tripped.applicability, &(&1.name == :jurisdiction))
+        Enum.find(round_tripped.applicability, &(&1.name == "jurisdiction"))
 
-      assert value_predicate.value == :regulated
+      assert value_predicate.value == "regulated"
     end
 
     test "the combining algorithm round trips, for all four algorithms" do

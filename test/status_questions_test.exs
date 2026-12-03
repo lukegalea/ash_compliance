@@ -170,7 +170,7 @@ defmodule AshCompliance.StatusQuestionsTest do
 
       # `fee_waived` was absent and probed, so it is reported missing; the
       # schema reads its absence as `false`, so nobody is asked for it.
-      assert {"application", :fee_waived, false} in status.missing_facts
+      assert {"application", "fee_waived", false} in status.missing_facts
 
       assert {:ok, questions} = Status.questions(status, QuestionRules.__bundle__())
       refute Enum.any?(questions, &(&1["predicate"] == "fee_waived"))
@@ -189,7 +189,7 @@ defmodule AshCompliance.StatusQuestionsTest do
             end)
       }
 
-      assert Enum.any?(decided.missing_facts, &match?({_, :identity_checked, _}, &1))
+      assert Enum.any?(decided.missing_facts, &match?({_, "identity_checked", _}, &1))
       assert {:ok, []} = Status.questions(decided, QuestionRules.__bundle__())
     end
 
@@ -201,7 +201,7 @@ defmodule AshCompliance.StatusQuestionsTest do
       unaskable = %{
         status
         | missing_facts:
-            Enum.reject(status.missing_facts, &match?({_, :references_checked, _}, &1))
+            Enum.reject(status.missing_facts, &match?({_, "references_checked", _}, &1))
       }
 
       assert {:ok, []} = Status.questions(unaskable, QuestionRules.__bundle__())
