@@ -164,6 +164,10 @@ Requires Elixir 1.20 or later.
 
 ### Changed:
 
+- The evidence archive macro's two guard statement names carry the Iron Law 10
+  compile-time marker, so the law's interpolated-atom check passes with
+  ash_agent_tools 9140b0dd (AST-193).
+
 - The ruleset editor no longer makes an atom from typed text. Fact names,
   `one_of` values, `:atom`-typed values and `$variable` names go into the
   bundle as the strings typed, and a predicate must name a fact the rule set

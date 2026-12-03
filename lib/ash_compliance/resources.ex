@@ -108,11 +108,13 @@ defmodule AshCompliance.Resources do
         end
 
         custom_statements do
+          # law-10: compile-time — one statement name per table given to the macro
           statement unquote(:"#{table}_guard_function") do
             up(unquote(guard_function_sql(table, guard_function, floor)))
             down(unquote("DROP FUNCTION IF EXISTS #{guard_function}();"))
           end
 
+          # law-10: compile-time — one statement name per table given to the macro
           statement unquote(:"#{table}_guard_trigger") do
             up(unquote(guard_trigger_sql(table, guard_function, floor)))
             down(unquote("DROP TRIGGER IF EXISTS #{table}_guard ON #{table};"))
