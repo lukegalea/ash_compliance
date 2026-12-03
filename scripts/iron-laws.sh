@@ -20,6 +20,9 @@
 #         from the baseline fails; so does a baseline entry that no longer
 #         fires, so the baseline cannot silently outlive the code it excuses.
 #
+# Law #10 (String.to_atom and similar on input) can never be baselined: a
+# baseline entry for it fails every mode. Fix the code instead.
+#
 # In both modes a hit that matches a baseline entry (same law, file and
 # trimmed line) passes. The judge gates at its default floor, `likely`;
 # review-tier hits are counted but never fail the run.
@@ -39,6 +42,16 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 command -v jq >/dev/null || { echo "iron-laws: jq is required" >&2; exit 2; }
+
+# Law #10 (atoms from strings) is never baselined. The atom table is never
+# collected, and a conversion that is safe today is a denial of service as
+# soon as a caller passes it input. Fix the code instead: keep the value a
+# string, or use String.to_existing_atom/1 or a fixed allow-list.
+if [ -f "$baseline" ] && jq -e 'any(.[]; .law == "10")' "$baseline" >/dev/null; then
+  echo "iron-laws: $baseline lists a law #10 hit; law #10 cannot be baselined:" >&2
+  jq -r '.[] | select(.law == "10") | "  #10  \(.file)  \(.text)"' "$baseline" >&2
+  exit 1
+fi
 
 pathspec=('lib/*.ex' 'lib/*.heex')
 
