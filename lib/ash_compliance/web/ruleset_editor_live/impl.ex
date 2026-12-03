@@ -171,9 +171,9 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
 
   defp fact_to_state(fact) do
     %{
-      name: Atom.to_string(fact.name),
+      name: fact.name,
       type: to_string(fact.type),
-      one_of: (fact.one_of && Enum.map_join(fact.one_of, ", ", &Atom.to_string/1)) || "",
+      one_of: (fact.one_of && Enum.join(fact.one_of, ", ")) || "",
       missing: missing_to_string(fact.missing),
       description: fact.description || ""
     }
@@ -198,14 +198,13 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
   defp predicate_to_state(predicate) do
     %{
       subject: term_to_state(predicate.subject),
-      fact: Atom.to_string(predicate.name),
+      fact: predicate.name,
       value: term_to_state(predicate.value)
     }
   end
 
-  defp term_to_state(%Var{name: name}), do: "$" <> Atom.to_string(name)
+  defp term_to_state(%Var{name: name}), do: "$" <> name
   defp term_to_state(nil), do: ""
-  defp term_to_state(atom) when is_atom(atom) and not is_boolean(atom), do: Atom.to_string(atom)
 
   defp term_to_state(%mod{} = value) when mod in [Date, DateTime],
     do: mod.to_iso8601(value)
@@ -446,22 +445,11 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
   metadata) is left for the engine's verifiers, whose diagnostics the editor
   surfaces verbatim.
 
-  The editor never makes an atom from typed text. The IR holds fact names,
-  `one_of` values, atom-typed values and variable names as atoms, and the atom
-  table is never collected, so making one per typed name would let a session
-  grow it without bound. Instead:
-
-    * a fact name, a `one_of` value or an atom-typed value must already be an
-      atom. The host's fact builder emits facts and their values as atoms
-      (`AshCompliance.FactBuilder`), so every one a rule can meet already
-      exists; a name that does not could never match a fact.
-    * a predicate must name a fact declared in this rule set's own rows.
-    * a `$variable` must already be an atom. A variable is a local name with
-      no host counterpart, so the only bound on it is the names the
-      application already knows — the ones its compiled rule sets and stored
-      revisions use.
-
-  Each refusal is a diagnostic naming the text, never a crash or a default.
+  The editor never makes an atom from typed text. The rule IR holds fact
+  names, `one_of` values, `:atom`-typed values and variable names as strings,
+  so typed text goes into the bundle as typed. The one check on names is that
+  a predicate must name a fact declared in this rule set's own rows; a
+  refusal is a diagnostic naming the text, never a crash or a default.
   """
   def build_bundle(editor) do
     with :ok <- check_combining(editor.combining),
@@ -491,7 +479,6 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
   defp build_fact(fact) do
     type = existing_atom(fact.type, nil)
     missing = missing_value(fact.missing)
-    {one_of, unknown_values} = one_of_values(fact.one_of)
 
     cond do
       type == nil or type not in AshRules.Ir.Fact.types() ->
@@ -506,47 +493,23 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
            "fact #{fact.name}: missing semantics #{inspect(fact.missing)} is not one of #{inspect(@missing_options)}"
          ]}
 
-      known_atom(fact.name) == :error ->
-        {:error,
-         [
-           "fact #{inspect(fact.name)} is not a fact this application knows: " <>
-             "declare only facts the host's fact builder emits"
-         ]}
-
-      unknown_values != [] ->
-        {:error,
-         Enum.map(unknown_values, fn value ->
-           "fact #{fact.name}: one_of value #{inspect(value)} is not a value this application knows"
-         end)}
-
       true ->
-        {:ok, name} = known_atom(fact.name)
-
         {:ok,
          AshRules.Ir.Fact.new(
-           name,
+           fact.name,
            type,
-           one_of: one_of,
+           one_of: one_of_values(fact.one_of),
            missing: missing,
            description: blank_to_nil(fact.description)
          )}
     end
   end
 
-  # The resolved values, and the typed ones that resolve to no atom.
-  defp one_of_values(""), do: {nil, []}
-
   defp one_of_values(one_of) do
-    one_of
-    |> String.split(",", trim: true)
-    |> Enum.map(&String.trim/1)
-    |> Enum.reduce({[], []}, fn text, {values, unknown} ->
-      case known_atom(text) do
-        {:ok, value} -> {[value | values], unknown}
-        :error -> {values, [text | unknown]}
-      end
-    end)
-    |> then(fn {values, unknown} -> {Enum.reverse(values), Enum.reverse(unknown)} end)
+    case one_of |> String.split(",") |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == "")) do
+      [] -> nil
+      values -> values
+    end
   end
 
   defp missing_value("false"), do: false
@@ -555,7 +518,7 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
   defp missing_value(_), do: :bad_missing
 
   defp build_rules(rule_states, facts) do
-    declared = Map.new(facts, fn fact -> {Atom.to_string(fact.name), fact} end)
+    declared = Map.new(facts, &{&1.name, &1})
 
     rule_states
     |> Enum.reject(&blank?(&1.id))
@@ -638,7 +601,7 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
     text = String.trim(text)
 
     case type do
-      :atom -> atom_value(text)
+      :atom -> {:ok, text}
       :boolean -> {:ok, boolean_value(text)}
       :integer -> {:ok, integer_value(text)}
       :float -> {:ok, float_value(text)}
@@ -648,26 +611,7 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
     end
   end
 
-  defp variable(name) do
-    case known_atom(name) do
-      {:ok, atom} -> {:ok, Var.new(atom)}
-      :error -> {:error, "variable $#{name} is not a name this application knows"}
-    end
-  end
-
-  defp atom_value(text) do
-    case known_atom(text) do
-      {:ok, atom} -> {:ok, atom}
-      :error -> {:error, "value #{inspect(text)} is not a value this application knows"}
-    end
-  end
-
-  # The one place typed text becomes an atom: only an atom that already exists.
-  defp known_atom(text) do
-    {:ok, String.to_existing_atom(text)}
-  rescue
-    ArgumentError -> :error
-  end
+  defp variable(name), do: {:ok, Var.new(name)}
 
   # Every result, or every diagnostic when any refused.
   defp collect(results) do

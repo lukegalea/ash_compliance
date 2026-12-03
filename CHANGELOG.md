@@ -16,6 +16,35 @@ Nothing has been released yet. Everything below is the initial body of work.
 
 Requires Elixir 1.20 or later.
 
+### Breaking Changes:
+
+- **Rule names are strings.** This follows ash_rules, whose rule IR now holds
+  fact names, `one_of` values, variable names and the values of `:atom` facts
+  as strings, so no rule text or fact value ever makes an atom. What changes
+  for a host:
+  - `AshCompliance.Status` (from `status_for/2`): `missing_facts` triples
+    carry string predicate names, and a string for an `:atom` fact's value:
+    `{"application", :fee_waived, false}` is now
+    `{"application", "fee_waived", false}`. Match on the string. `facts` is
+    unchanged: the triples the builder gave.
+  - `AshCompliance.Projector.Facts.from_metadata/2` returns triples with the
+    string predicate name and, for an `:atom` fact, a string value. An `:atom`
+    value outside the fact's `one_of` is still an extraction error; one
+    without a `one_of` is kept as its string.
+  - `ComplianceEvaluation.missing_facts` entries render an `:atom` fact's value
+    as a quoted string: `customer/status ("active")`, not
+    `customer/status (:active)`. Rows written before the change keep the old
+    spelling.
+  - An `AshRules.Ir.Bundle` the ruleset editor builds holds strings for fact
+    names, `one_of` values, `:atom` values and variable names.
+  - `AshCompliance.FactBuilder`: predicates and `:atom` values may be strings
+    (the canonical form) or atoms, which are converted on evaluation, so
+    existing builders keep working. The callback's spec is now
+    `[AshCompliance.FactBuilder.triple()]`.
+  - A host that matches on `%AshRules.Ir.Fact{name: :status}` or a
+    predicate's `name`, or reads the bindings or missing facts of an
+    `AshRules.Result`, follows the ash_rules change log.
+
 ### Added:
 
 - `producer` on findings: the evidence producer whose own failure a finding
@@ -135,12 +164,14 @@ Requires Elixir 1.20 or later.
 
 ### Changed:
 
-- The ruleset editor no longer makes an atom from typed text. A fact name, a
-  `one_of` value, an atom-typed value or a `$variable` must already be an
-  atom, and a predicate must name a fact the rule set declares; anything else
-  is refused with a diagnostic in the editor and nothing is saved. A save the
-  editor cannot build is now shown as a refusal instead of crashing the
-  LiveView.
+- The ruleset editor no longer makes an atom from typed text. Fact names,
+  `one_of` values, `:atom`-typed values and `$variable` names go into the
+  bundle as the strings typed, and a predicate must name a fact the rule set
+  declares; a predicate on an undeclared fact is refused with a diagnostic in
+  the editor and nothing is saved. The earlier check that each typed name
+  already be an atom is gone, since the IR no longer holds them as atoms. A
+  save the editor cannot build is now shown as a refusal instead of crashing
+  the LiveView.
 - `mix ash_compliance.import_oscal` and `mix ash_compliance.export_oscal`
   require `app.config` and start only the configured repo, instead of starting
   the whole host application.

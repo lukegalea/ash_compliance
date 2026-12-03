@@ -33,9 +33,16 @@ defmodule AshCompliance.FactBuilder do
        subject terms are opaque there: the DSL's `has(:appointment, ...)`
        arrives back as `"appointment"`. Facts are emitted under the
        post-compile spelling so the probes always meet the rules.
-    2. **Predicates are atoms declared in the active bundle's fact schema.**
-       A fact outside the schema fails the evaluation with an error naming
-       the fix (declare the fact or drop it) — the engine refuses to guess.
+    2. **Predicates name facts declared in the active bundle's fact schema,
+       and strings are their canonical form.** The rule IR holds fact names,
+       and the values of `:atom` facts, as strings, so no rule text or fact
+       value ever has to become an atom. An atom predicate or `:atom` value
+       is still accepted and converted to its string on evaluation, so
+       `{@subject, :has_notes, true}` and `{@subject, "has_notes", true}` are
+       the same fact. A fact outside the schema fails the evaluation with an
+       error naming the fix (declare the fact or drop it) — the engine
+       refuses to guess. Results (`missing_facts`, a question's
+       `"predicate"`) spell names as strings.
     3. **Facts are precomputed policy, not raw storage.** Emit
        `patient_weight_recorded: true`, not a weight in kilograms: the rule
        vocabulary stays about policy, and thresholds stay in the builder, not
@@ -61,10 +68,11 @@ defmodule AshCompliance.FactBuilder do
         @impl true
         def facts(appointment, opts) do
           [
-            {@subject, :transition_to, Keyword.fetch!(opts, :transition_to)},
-            {@subject, :patient_weight_recorded, not is_nil(appointment.weight_kg)},
-            {@subject, :has_triage_urgency, not is_nil(appointment.triage_urgency)},
-            {@subject, :has_notes, not blank?(appointment.notes)}
+            # an :atom fact: the atom :checked_in is converted to "checked_in"
+            {@subject, "transition_to", Keyword.fetch!(opts, :transition_to)},
+            {@subject, "patient_weight_recorded", not is_nil(appointment.weight_kg)},
+            {@subject, "has_triage_urgency", not is_nil(appointment.triage_urgency)},
+            {@subject, "has_notes", not blank?(appointment.notes)}
           ]
         end
       end
@@ -78,5 +86,11 @@ defmodule AshCompliance.FactBuilder do
       )
   """
 
-  @callback facts(record :: term(), opts :: keyword()) :: [AshRules.Facts.triple()]
+  @typedoc """
+  A triple as a builder may emit it: the predicate a string (canonical) or an
+  atom, converted on evaluation.
+  """
+  @type triple() :: {term(), String.t() | atom(), term()}
+
+  @callback facts(record :: term(), opts :: keyword()) :: [triple()]
 end

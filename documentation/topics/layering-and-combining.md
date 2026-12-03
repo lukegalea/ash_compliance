@@ -116,7 +116,7 @@ through the rule itself: a predicate value may be a param placeholder
 and resolution binds it to the effective value —
 `neg(:vendor, :gl_coverage_at_least, 2_000_000)`. The threshold is then part
 of the rule, so it is part of the bundle's content hash, and the host's fact
-builder emits `{vendor, :gl_coverage_at_least, 2_000_000}` when the vendor's
+builder emits `{vendor, "gl_coverage_at_least", 2_000_000}` when the vendor's
 coverage meets it. An unbound placeholder is refused (`unbound_param`).
 
 ## The default scheme

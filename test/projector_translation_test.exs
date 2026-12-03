@@ -189,7 +189,7 @@ defmodule AshCompliance.ProjectorTranslationTest do
     assert explanation =~ "nonsense"
   end
 
-  describe "event fact values make no atoms" do
+  describe "event fact names and values make no atoms" do
     test "an atom value outside one_of yields error ops" do
       value = "compliance_status_#{System.unique_integer([:positive])}"
       metadata = %{"facts" => [["customer", "status", value]]}
@@ -203,7 +203,7 @@ defmodule AshCompliance.ProjectorTranslationTest do
       assert_raise ArgumentError, fn -> String.to_existing_atom(value) end
     end
 
-    test "an unseen atom value is present with another value, never dropped" do
+    test "a new value of an :atom fact is present with another value, never dropped" do
       facts = fn jurisdiction ->
         %{
           "facts" => [
@@ -219,8 +219,8 @@ defmodule AshCompliance.ProjectorTranslationTest do
 
       {:ok, ops} = Projector.translate(event(facts.(unseen)), finding_row(), @bundle, [])
 
-      # The same ops as for a jurisdiction that is an atom already but not the
-      # one the rule asks for.
+      # The same ops as for any other jurisdiction the rule does not ask for:
+      # the value stays a string, and no atom is made from it.
       assert {:ok, ^ops} =
                Projector.translate(event(facts.("suspended")), finding_row(), @bundle, [])
 

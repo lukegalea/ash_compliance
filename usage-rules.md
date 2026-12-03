@@ -182,6 +182,12 @@ implements the behaviour); `:facts` passes triples directly. Options other
 than `:organization`, `:bundle`, `:facts` and `:fact_builder` reach the
 builder, so the guard's `transition_to` works the same way here.
 
+Fact names are strings. A builder emits `{"appointment", "has_notes", true}`;
+an atom predicate or `:atom` value is accepted and converted, but never write
+code that turns a string from outside into an atom to build a fact. Results
+spell names as strings: match `missing_facts` on `{subject, "has_notes",
+value}`, not `:has_notes`, and expect an `:atom` fact's value as a string.
+
 `:bundle` takes a stored `PolicyBundle` or an `AshRules.Ir.Bundle`. An IR
 bundle is normalised to the stored spelling before evaluation, so pass
 `MyRules.__bundle__()` as it is: do not round-trip it through

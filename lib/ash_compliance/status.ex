@@ -77,7 +77,7 @@ defmodule AshCompliance.Status do
           bundle_hash: String.t(),
           bundle_revision: String.t(),
           missing_facts: [AshRules.Facts.triple()],
-          facts: [AshRules.Facts.triple()]
+          facts: [AshCompliance.FactBuilder.triple()] | AshRules.Facts.t()
         }
 
   @doc """
@@ -233,7 +233,7 @@ defmodule AshCompliance.Status do
       "message" => rule.message || rule.name,
       "evidence" => rule.evidence,
       "subject" => subject,
-      "predicate" => Atom.to_string(fact.name),
+      "predicate" => fact.name,
       "question" => fact.description
     }
   end

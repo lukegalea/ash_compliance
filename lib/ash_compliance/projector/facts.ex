@@ -22,13 +22,14 @@ defmodule AshCompliance.Projector.Facts do
       }
 
   Predicate names are matched against the bundle's fact schema by string —
-  no atom is ever created from event payload, and a predicate the schema does
-  not declare is an error, not a silent drop. Values are converted to the
-  fact's declared type by `AshRules.Ir.Fact.decode_value/2`, which makes no
-  atoms either: an `:atom` fact's value outside its `one_of` is an error, and
-  a value of an `:atom` fact without `one_of` that names no existing atom is
-  kept as a value no rule can match (present, never missing). Either error
-  stops extraction, and the projector records error ops for the event.
+  fact names are strings in the rule IR, so no atom is ever created from
+  event payload — and a predicate the schema does not declare is an error,
+  not a silent drop. Values are converted to the fact's declared type by
+  `AshRules.Ir.Fact.decode_value/2`, given the fact entry so `one_of` is
+  checked: an `:atom` fact's value stays a string, and one outside its
+  `one_of` is an error. Either error stops extraction, and the projector
+  records error ops for the event. The triples returned carry string
+  predicate names.
 
   Hosts with richer event shapes declare an MFA strategy:
 
@@ -76,14 +77,11 @@ defmodule AshCompliance.Projector.Facts do
   end
 
   defp resolve_predicates(triples, bundle) do
-    declared =
-      Map.new(bundle.fact_schema.facts, fn fact ->
-        {Atom.to_string(fact.name), fact}
-      end)
+    declared = Map.new(bundle.fact_schema.facts, &{&1.name, &1})
 
     Enum.reduce_while(triples, {:ok, []}, fn
       {subject, predicate, value}, {:ok, acc} ->
-        case Map.fetch(declared, predicate) do
+        case Map.fetch(declared, predicate_name(predicate)) do
           {:ok, fact} ->
             case AshRules.Ir.Fact.decode_value(fact, value) do
               {:ok, converted} -> {:cont, {:ok, [{subject, fact.name, converted} | acc]}}
@@ -105,6 +103,13 @@ defmodule AshCompliance.Projector.Facts do
       error -> error
     end
   end
+
+  # Metadata read back from the event log holds strings; an in-memory event may
+  # still carry an atom predicate, which is converted, never the reverse.
+  defp predicate_name(predicate) when is_atom(predicate) and predicate not in [nil, true, false],
+    do: AshRules.Ir.name(predicate)
+
+  defp predicate_name(predicate), do: predicate
 
   @doc """
   The SHA-256 (hex) over the canonical JSON of the event's fact payload —

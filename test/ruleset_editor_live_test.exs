@@ -123,7 +123,7 @@ defmodule AshCompliance.RulesetEditorLiveTest do
       # What got stored decodes, and it is the rule set that was submitted.
       assert {:ok, bundle} = AshRules.Ir.decode(draft.rules_json)
       assert [%{id: "kyc.reviewed"}] = bundle.rules
-      assert Enum.map(bundle.fact_schema.facts, & &1.name) == [:reviewed, :status]
+      assert Enum.map(bundle.fact_schema.facts, & &1.name) == ["reviewed", "status"]
 
       assert %{content_hash: hash} = bundle
       assert draft.content_hash == hash
@@ -177,7 +177,7 @@ defmodule AshCompliance.RulesetEditorLiveTest do
 
       {:ok, bundle} = AshRules.Ir.decode(draft.rules_json)
       # The one typed fact is saved; the blank starter rows are skipped.
-      assert Enum.map(bundle.fact_schema.facts, & &1.name) == [:balance]
+      assert Enum.map(bundle.fact_schema.facts, & &1.name) == ["balance"]
       assert bundle.rules == []
     end
   end
