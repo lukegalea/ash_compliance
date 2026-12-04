@@ -299,6 +299,16 @@ an extra's shape, not OSCAL's rules for its values (property names are tokens).
 `validate/1` needs the optional `{:jsv, "~> 0.26"}` dependency and raises
 without it.
 
+## OSCAL control mappings
+
+Read a mapping collection between two frameworks with
+`AshCompliance.Oscal.Mapping.parse/1`, and follow it with `targets/2` (from a
+source control) or `sources/2` (to a target control). Keep the document in your
+own repository and pin its `sha256`; the package stores nothing. A mapping
+relates requirements; it never makes one control's evidence count for another.
+That decision stays in your code, per relationship. Validate the document with
+`Mapping.validate/1` (needs `jsv`).
+
 ## Evidence producers and the control-file check
 
 `mix ash_compliance.controls.check` passes a producer that merely exists.

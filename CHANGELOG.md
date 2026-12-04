@@ -47,6 +47,16 @@ Requires Elixir 1.20 or later.
 
 ### Added:
 
+- `AshCompliance.Oscal.Mapping` reads an OSCAL 1.2.3 mapping collection (the
+  control mapping model added in OSCAL 1.2): `parse/1` returns the collection's
+  identity, a content `sha256` and each map's relationship, sources and targets,
+  refusing a document that lacks what the lookups need; `targets/2` and
+  `sources/2` follow it in either direction and never return a
+  `no-relationship` map; `validate/1` checks a document against NIST's mapping
+  schema, now vendored in `priv/oscal/1.2.3/` beside the assessment-results one
+  (needs the optional `jsv`). Nothing is stored. The schema reading shared with
+  `AshCompliance.Oscal.AssessmentResults` moved to `AshCompliance.Oscal.Schema`;
+  `AssessmentResults.validate/1` behaves as before.
 - `producer` on findings: the evidence producer whose own failure a finding
   records. While a finding that names a producer is open (no `resolved_at`) and
   `:noncompliant`, the freshness evaluator counts none of that producer's
