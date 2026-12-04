@@ -308,6 +308,10 @@ own repository and pin its `sha256`; the package stores nothing. A mapping
 relates requirements; it never makes one control's evidence count for another.
 That decision stays in your code, per relationship. Validate the document with
 `Mapping.validate/1` (needs `jsv`).
+When you re-import a revised mapping, compare it with the one you hold using
+`Mapping.diff/2` (two documents in, a sorted list of changes out) and revoke
+any approval made against a pair it reports as changed or removed. It refuses
+a collection that states one pair twice; do not pick one yourself.
 
 ## Evidence producers and the control-file check
 

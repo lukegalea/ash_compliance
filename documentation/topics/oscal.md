@@ -215,3 +215,29 @@ needs the optional `jsv` dependency.
 A mapping says how two sets of requirements relate, not that evidence for one
 proves the other. Whether an `intersects-with` target's evidence answers the
 source control is the host's decision.
+
+### Comparing two versions
+
+When either framework publishes a revision and the mapping is re-imported,
+`diff/2` says what changed, so a host can revoke exactly the approvals made
+against a changed pair:
+
+```elixir
+{:ok, changes} = AshCompliance.Oscal.Mapping.diff(old_document, new_document)
+#=> [%{aspect: :pairs, kind: :changed,
+#      subject: %{mapping: "<mapping uuid>",
+#                 source: %{type: "control", id: "A.5.15"},
+#                 target: %{type: "control", id: "CC6.1"}},
+#      option: "relationship", from: "equal-to", to: "subset-of"}]
+```
+
+It compares the documents, not their parses, under three aspects: the
+collection (`metadata.version` and `provenance`), each mapping by its uuid
+(its source and target resources and its other fields, so a mapping pointing
+at another catalog version shows), and each pair a map relates, keyed by its
+mapping and the two items' type and id. A pair added, removed, or with any
+part of its statement changed (relationship, remarks, props, qualifiers, the
+items' own props and remarks) is reported, once. Reordering maps or mappings,
+moving a pair to another map, or a new map or collection uuid is not a change.
+A collection that states one pair twice in a mapping, or reuses a mapping
+uuid, is refused rather than compared.

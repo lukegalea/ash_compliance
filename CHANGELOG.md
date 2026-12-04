@@ -73,6 +73,15 @@ Requires Elixir 1.20 or later.
   (needs the optional `jsv`). Nothing is stored. The schema reading shared with
   `AshCompliance.Oscal.AssessmentResults` moved to `AshCompliance.Oscal.Schema`;
   `AssessmentResults.validate/1` behaves as before.
+- `AshCompliance.Oscal.Mapping.diff/2` compares two versions of a mapping
+  collection, pair by pair: each source and target item a map relates, within
+  its mapping. It reports pairs added and removed and, for a pair in both, each
+  part of its statement that changed (relationship, remarks, properties and the
+  rest); changes to a mapping's source or target resource (another catalog
+  version) and to the collection's version and provenance. Reordering maps or
+  mappings, or moving a pair between maps, is not a change. The result is
+  sorted and the same for the same two documents. A collection that states one
+  pair twice in a mapping, or reuses a mapping uuid, is refused.
 - `producer` on findings: the evidence producer whose own failure a finding
   records. While a finding that names a producer is open (no `resolved_at`) and
   `:noncompliant`, the freshness evaluator counts none of that producer's
