@@ -47,6 +47,22 @@ Requires Elixir 1.20 or later.
 
 ### Added:
 
+- `AshCompliance.Evidence.Producer`, `AshCompliance.Evidence.Runner` and
+  `AshCompliance.Evidence.Failure`: a contract for evidence producers and the
+  runner every host otherwise writes itself. A producer declares its collector
+  name (`producer/0`), its criteria (`evidence_controls/0`), a read-only
+  `collect/1` returning one result per scope, and optionally `scope?/2`.
+  `Runner.run/3` records one artifact per criterion and scope with the scope's
+  environment class (production only when declared in `:production_scopes`
+  and owned by the producer), opens a `:noncompliant` finding naming the
+  producer for a failed production check and resolves it when a later run is
+  clean, and opens a finding for each owned production scope that reported
+  nothing, so one healthy scope cannot keep a criterion evidenced alone. It
+  writes fail closed (findings, then artifacts, then resolutions) and records
+  nothing from a producer that errors, raises or returns a malformed result.
+  `Failure.open/2` and `Failure.resolve/2` are the open/resolve pair on their
+  own, for producers that report outside the runner. `Domain.finding_at_grain/5`
+  reads the one finding at a grain.
 - `AshCompliance.Oscal.Mapping` reads an OSCAL 1.2.3 mapping collection (the
   control mapping model added in OSCAL 1.2): `parse/1` returns the collection's
   identity, a content `sha256` and each map's relationship, sources and targets,

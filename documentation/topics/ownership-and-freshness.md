@@ -107,6 +107,75 @@ destroy action; a correction is a new artifact. `collect/4` runs a producer
 function and records what it returns. A producer that errors, raises or
 returns nothing leaves no artifact, so the control reads as missing or stale.
 
+## Evidence producers and the runner
+
+Most evidence comes from automated checks: a cloud scanner's report, an
+endpoint agent's results log, a forge's repository settings. Each such source
+is an `AshCompliance.Evidence.Producer`, and `AshCompliance.Evidence.Runner`
+turns what it saw into evidence.
+
+```elixir
+defmodule MyApp.Evidence.CloudScanner do
+  @behaviour AshCompliance.Evidence.Producer
+
+  @impl true
+  def producer, do: "module:" <> inspect(__MODULE__)
+
+  @impl true
+  def evidence_controls, do: ["CC6.6", "A1.2"]
+
+  @impl true
+  def scope?(scope, _config), do: String.starts_with?(scope, "aws:")
+
+  @impl true
+  def collect(config) do
+    # Read config[:report]; return one result per account.
+    {:ok,
+     [
+       %{
+         scope: "aws:111122223333",
+         collected_at: ~U[2026-12-03 05:00:00Z],
+         checks: [
+           %{id: "vpc_flow_logs", status: :pass, criteria: ["CC6.6"]},
+           %{id: "s3_versioning", status: :fail, criteria: ["A1.2"]}
+         ]
+       }
+     ]}
+  end
+end
+
+AshCompliance.Evidence.Runner.run(MyApp.Evidence.CloudScanner, organization_id,
+  config: [report: "/var/lib/scanner/latest.json"],
+  production_scopes: ["aws:111122223333"]
+)
+```
+
+For each scope and each declared criterion its checks name, the runner records
+one artifact (a JSON summary of the checks, method `:test`, subject
+`{"evidence_scope", scope}`, collected at the source's own observation time).
+Then:
+
+| What the producer returned | What the runner writes | How the criterion reads |
+|---|---|---|
+| A production scope whose checks for a criterion all pass | the artifact, then resolves any open finding for it | `:evidenced` |
+| A production scope with a failed check | a `:noncompliant` finding (`evidence_producer_check_failed`), then the artifact | `:unknown`, `:open_failure` |
+| No result for a declared production scope the producer owns | a finding per declared criterion (`evidence_producer_scope_missing`) | `:unknown`, `:open_failure` |
+| A scope not declared production, or one the producer disowns | the artifact, `:non_production`; no finding | `:unknown`, `:non_production` |
+| A check that is neither `:pass` nor `:fail`, or a criterion it does not declare | nothing | `:unknown` unless other evidence counts |
+| An error, a raise, a malformed result | nothing; `{:error, {:producer_failed, reason}}` | stale, then `:unknown` |
+
+A run opens every finding before it records any artifact, and resolves earlier
+findings only after its artifacts are written. A write that fails stops the
+run, so a criterion is never left evidenced by checks that failed. A finding
+for a missing scope is resolved when the scope reports again: by its checks for
+the criteria they name, and by having reported at all for the rest.
+
+A producer that does not fit this shape files its own failures with
+`AshCompliance.Evidence.Failure`: `open/2` sets the finding at a grain to
+`:noncompliant` naming the producer (keeping its first-seen time), and
+`resolve/2` closes it when a later check passes, optionally only when it names
+a given producer or gap.
+
 ## The evidence archive and retention
 
 Evidence piles up: a daily producer writes 365 artifacts a year for each

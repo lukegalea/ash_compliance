@@ -159,6 +159,12 @@ checkpointing and dead-lettering handled by the projector engine.
   with `use AshCompliance.Resources, {:evidence_archive, opts}`: old artifacts
   move there by a verified copy (`AshCompliance.Ownership.Retention`), and
   every read of evidence takes the hot table and the archive together.
+* **Evidence producers** — the `AshCompliance.Evidence.Producer` behaviour
+  for automated checks (scanners, endpoint agents, settings reads) and
+  `AshCompliance.Evidence.Runner`, which records their results per criterion
+  and scope, counts only declared production scopes, and keeps a failed check
+  or a production scope that stopped reporting open as a finding until a clean
+  run resolves it.
 * **OSCAL interop** — catalog and profile import/export via
   `AshCompliance.Oscal` and the `mix ash_compliance.import_oscal` /
   `mix ash_compliance.export_oscal` tasks, and assessment results for an

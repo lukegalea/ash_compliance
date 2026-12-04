@@ -166,6 +166,7 @@ defmodule AshCompliance.MixProject do
         Boundary: [~r/AshCompliance\.Boundary/],
         Ownership: [
           ~r/AshCompliance\.Ownership/,
+          ~r/AshCompliance\.Evidence/,
           AshCompliance.Workers.EvidenceFreshness
         ],
         Processes: [
