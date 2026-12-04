@@ -178,6 +178,13 @@ defmodule AshCompliance.Domain do
       define(:list_findings, action: :read)
       define(:findings_for_organization, action: :for_organization, args: [:organization_id])
 
+      define(:finding_at_grain,
+        action: :at_grain,
+        args: [:organization_id, :control_id, :subject_type, :subject_id],
+        get?: true,
+        not_found_error?: false
+      )
+
       # The projection resource's own write surface, for findings raised
       # outside the event log (`AshCompliance.Ownership.Sweep`).
       define(:upsert_finding_grain, action: :upsert_grain)

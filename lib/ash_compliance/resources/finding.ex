@@ -97,6 +97,23 @@ defmodule AshCompliance.Resources.Finding do
       filter(expr(organization_id == ^arg(:organization_id)))
     end
 
+    # The one finding at a grain, if any: what a producer resolves after a
+    # clean run (`AshCompliance.Evidence.Failure.resolve/2`).
+    read :at_grain do
+      argument(:organization_id, :uuid, allow_nil?: false)
+      argument(:control_id, :string, allow_nil?: false)
+      argument(:subject_type, :string, allow_nil?: false)
+      argument(:subject_id, :string, allow_nil?: false)
+      get?(true)
+
+      filter(
+        expr(
+          organization_id == ^arg(:organization_id) and control_id == ^arg(:control_id) and
+            subject_type == ^arg(:subject_type) and subject_id == ^arg(:subject_id)
+        )
+      )
+    end
+
     read :get_by_id do
       get_by([:id])
     end
