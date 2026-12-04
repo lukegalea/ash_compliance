@@ -49,6 +49,8 @@ defmodule AshCompliance.Oscal.AssessmentResults do
   A host that writes the package to files uses those names.
   """
 
+  alias AshCompliance.Oscal.Schema
+
   @oscal_version "1.2.3"
   @default_namespace "urn:ash-compliance:assessment-results"
   # RFC 4122's URL namespace: the derived names are URNs.
@@ -57,34 +59,13 @@ defmodule AshCompliance.Oscal.AssessmentResults do
   @methods ~w(EXAMINE INTERVIEW TEST UNKNOWN)
   @reasons ~w(fail other)
 
-  # NIST's schema, read at compile time. Each definition repeats its own location as its
-  # `$id` (`"#/definitions/<name>"`), which JSV refuses as an identifier: such an `$id` is
-  # dropped, which changes nothing it resolves to, and any other `$id` fails the build.
+  # NIST's schema, read at compile time (`AshCompliance.Oscal.Schema.prepare!/1`).
   @schema_path Path.expand(
                  "../../../priv/oscal/#{@oscal_version}/oscal_assessment-results_schema.json",
                  __DIR__
                )
   @external_resource @schema_path
-  @schema @schema_path
-          |> File.read!()
-          |> Jason.decode!()
-          |> Map.update!("definitions", fn definitions ->
-            Map.new(definitions, fn
-              {name, %{"$id" => id} = definition} ->
-                if id != "#/definitions/" <> name do
-                  raise CompileError,
-                    description: "unexpected $id #{id} on #{name} in #{@schema_path}"
-                end
-
-                {name, Map.delete(definition, "$id")}
-
-              other ->
-                other
-            end)
-          end)
-
-  # JSV is an optional dependency: validate/1 checks for it at run time.
-  @compile {:no_warn_undefined, JSV}
+  @schema Schema.prepare!(@schema_path)
 
   @typedoc """
   A host observation (`extra_observations:`), a plain map with atom keys:
@@ -145,31 +126,8 @@ defmodule AshCompliance.Oscal.AssessmentResults do
   call, and kept in `:persistent_term`.
   """
   @spec validate(map()) :: :ok | {:error, map()}
-  def validate(document) do
-    case JSV.validate(document, schema_root()) do
-      {:ok, _} -> :ok
-      {:error, error} -> {:error, JSV.normalize_error(error)}
-    end
-  end
-
-  defp schema_root do
-    key = {__MODULE__, :schema_root}
-
-    case :persistent_term.get(key, nil) do
-      nil ->
-        unless Code.ensure_loaded?(JSV) do
-          raise "AshCompliance.Oscal.AssessmentResults.validate/1 needs the optional :jsv " <>
-                  ~s(dependency: add {:jsv, "~> 0.26"} to your mix.exs deps.)
-        end
-
-        root = JSV.build!(@schema, formats: true)
-        :persistent_term.put(key, root)
-        root
-
-      root ->
-        root
-    end
-  end
+  def validate(document),
+    do: Schema.validate(document, @schema, __MODULE__, "#{inspect(__MODULE__)}.validate/1")
 
   @doc "The default namespace of the document's own properties."
   @spec default_namespace() :: String.t()

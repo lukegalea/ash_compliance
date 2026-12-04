@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT
 
 `ash_compliance` speaks a tolerant subset of OSCAL JSON at its boundary and
 keeps a relational model inside. Catalogs and profiles go in and out;
-assessment results go out (see below). Component definitions and assessment
+assessment results go out, and control mappings are read (see below). Component definitions and assessment
 plans are out.
 
 ## Import
@@ -177,3 +177,41 @@ the optional `jsv` dependency, so add `{:jsv, "~> 0.26"}` to your deps (a
 test-only dependency is enough to validate in your suite); without it,
 `validate/1` raises saying so. The package's own suite validates every
 document it builds with it.
+
+## Control mappings
+
+OSCAL 1.2 has a control mapping model: a mapping collection relates the
+controls of one catalog or profile to those of another, each map stating a
+NIST IR 8477 relationship (`equivalent-to`, `equal-to`, `subset-of`,
+`superset-of`, `intersects-with` or `no-relationship`). A host that evidences
+one framework's controls and is asked about another's follows a mapping from
+the asked control to the evidenced ones.
+
+```elixir
+{:ok, mapping} = AshCompliance.Oscal.Mapping.parse(document)
+:ok = AshCompliance.Oscal.Mapping.validate(document)
+
+AshCompliance.Oscal.Mapping.targets(mapping, "A.5.15")
+#=> [%{id: "CC6.1", type: "control", relationship: "intersects-with",
+#      mapping: "<mapping uuid>", map: "<map uuid>"}]
+
+AshCompliance.Oscal.Mapping.sources(mapping, "CC6.1")
+```
+
+`parse/1` reads what the lookups need (the collection's uuid, title and
+version, each mapping's source and target resources, and each map's
+relationship, sources and targets) and refuses a document that lacks any of
+it, naming where. It keeps a `sha256` of the whole document with its keys
+sorted, so the same content always has the same hash. A `no-relationship` map
+says someone looked and found no overlap: it is kept, and never returned by a
+lookup. `sources/2` keeps the relationship as the map states it, from source
+to target.
+
+The package stores nothing: like the control file, a mapping is a document the
+host versions. `validate/1` checks the whole document against NIST's mapping
+schema, vendored beside the assessment-results one in `priv/oscal/1.2.3/`, and
+needs the optional `jsv` dependency.
+
+A mapping says how two sets of requirements relate, not that evidence for one
+proves the other. Whether an `intersects-with` target's evidence answers the
+source control is the host's decision.
