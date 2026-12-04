@@ -43,6 +43,14 @@ defmodule AshCompliance.Oscal.Mapping do
   same content always has the same hash, and `version` is its `metadata.version`. Storing a
   mapping is the host's: like the control file, it is a document the host versions, and
   nothing here writes.
+
+  ## Comparing two versions
+
+  `diff/2` compares two versions of a collection pair by pair: each source item and target
+  item a map relates, within its mapping. A reviewer sees which pairs were added or
+  removed and, for a pair in both, what changed in what the document says about it (its
+  relationship, remarks, properties). A pair moving to another map, or the maps and
+  mappings being reordered, is not a change.
   """
 
   alias AshCompliance.Oscal.Schema
@@ -90,6 +98,17 @@ defmodule AshCompliance.Oscal.Mapping do
           relationship: String.t(),
           mapping: String.t(),
           map: String.t()
+        }
+
+  @type pair :: %{mapping: String.t(), source: item(), target: item()}
+  @typedoc "One change between two versions of a collection; see `diff/2`."
+  @type change :: %{
+          aspect: :collection | :mappings | :pairs,
+          kind: :added | :removed | :changed,
+          subject: String.t() | pair(),
+          option: String.t() | nil,
+          from: term(),
+          to: term()
         }
 
   @doc "The OSCAL version whose schema `validate/1` checks against."
@@ -174,6 +193,68 @@ defmodule AshCompliance.Oscal.Mapping do
         mapping: m.uuid,
         map: entry.uuid
       }
+    end
+  end
+
+  @doc """
+  What changed from `old` to `new`, two versions of a mapping collection: decoded documents
+  or their JSON text, what `parse/1` takes. Returns `{:ok, changes}`, or `{:error, message}`
+  when either side is not a collection `parse/1` reads (the message starts with `old: ` or
+  `new: `) or is ambiguous (see below).
+
+  The documents are compared, not their parses, so remarks and properties that `parse/1`
+  does not keep are compared too. Three aspects, in this order:
+
+    * **`:collection`**: its `metadata.version` (subject `"version"`) and its `provenance`
+      (subject `"provenance"`, one change per provenance field). The collection's uuid and
+      the rest of its metadata are not compared: OSCAL gives a revised document a new uuid.
+    * **`:mappings`**: each mapping by its uuid, which OSCAL keeps across revisions. A
+      mapping added or removed, and for one in both, each field that changed, the maps
+      aside: `source-resource` and `target-resource` (so a mapping now pointing at another
+      version of a catalog is reported), `method`, `status`, `props`, `remarks` and the rest.
+    * **`:pairs`**: each source and target item a map relates, keyed by its mapping's uuid
+      and the two items' `type` and `id-ref`. A pair added or removed, and for one in both,
+      each part of what its map says that changed: `relationship`, `ns`, `qualifiers`,
+      `confidence-score`, `coverage`, `matching-rationale`, `props`, `links`, `remarks`,
+      and `source` or `target` for the item's own `props`, `links` and `remarks`. A map's
+      uuid and grouping are not compared.
+
+  A change is a plain map, as in `AshCompliance.RuleSet.Diff`:
+
+      %{
+        aspect: :pairs,
+        kind: :changed,
+        subject: %{mapping: "<mapping uuid>",
+                   source: %{type: "control", id: "A.5.15"},
+                   target: %{type: "control", id: "CC6.1"}},
+        option: "relationship",
+        from: "equal-to",
+        to: "subset-of"
+      }
+
+  `subject` is the mapping's uuid for `:mappings`, and `"version"` or `"provenance"` for
+  `:collection`. `option` is the field that changed, or `nil` for an addition, a removal or
+  the version. `from` and `to` are the values as the document states them; for an added or
+  removed pair, the whole of what its map says about it, and for a mapping, its fields
+  without its maps. Values are compared whole, so reordering a list of properties is a
+  change.
+
+  Changes are sorted by aspect, then subject, so the same two documents always give the
+  same list, and a collection compared with itself gives `[]`. An empty list means nothing
+  compared changed; compare `sha256` to know whether the documents are identical.
+
+  A collection that states a pair in two maps of one mapping, or uses one mapping uuid
+  twice, has no single statement to compare: `diff/2` refuses it, naming the pair or uuid,
+  rather than pick one.
+  """
+  @spec diff(map() | String.t(), map() | String.t()) :: {:ok, [change()]} | {:error, String.t()}
+  def diff(old, new) do
+    with {:ok, old} <- comparable(old, "old"),
+         {:ok, new} <- comparable(new, "new") do
+      {:ok,
+       keyed(:collection, old.collection, new.collection) ++
+         keyed(:mappings, old.mappings, new.mappings) ++
+         keyed(:pairs, old.pairs, new.pairs)}
     end
   end
 
@@ -283,6 +364,130 @@ defmodule AshCompliance.Oscal.Mapping do
       do: :ok,
       else: {:error, "#{at}: #{inspect(value)} is not one of #{Enum.join(allowed, ", ")}"}
   end
+
+  # --- comparing -------------------------------------------------------------
+
+  # One side of a diff. The document is parsed first, so it has every part parse/1 needs;
+  # what is compared is then read from the document itself, which keeps the remarks and
+  # properties the parse drops.
+  defp comparable(json, side) when is_binary(json) do
+    case Jason.decode(json) do
+      {:ok, document} -> comparable(document, side)
+      {:error, error} -> {:error, "#{side}: not valid JSON: " <> Exception.message(error)}
+    end
+  end
+
+  defp comparable(document, side) do
+    case parse(document) do
+      {:ok, _mapping} -> comparable_parts(document["mapping-collection"], side)
+      {:error, message} -> {:error, "#{side}: " <> message}
+    end
+  end
+
+  defp comparable_parts(collection, side) do
+    parts =
+      %{"version" => collection["metadata"]["version"], "provenance" => collection["provenance"]}
+      |> Map.reject(fn {_part, value} -> is_nil(value) end)
+
+    # parse/1 has checked the shape: "mappings" is one mapping object or a non-empty list.
+    collection["mappings"]
+    |> List.wrap()
+    |> Enum.with_index()
+    |> Enum.reduce_while({:ok, %{}, %{}}, fn {mapping, i}, {:ok, mappings, pairs} ->
+      uuid = mapping["uuid"]
+      at = "#{side}: mappings[#{i}]"
+
+      if Map.has_key?(mappings, uuid) do
+        {:halt, {:error, "#{at}: the uuid #{uuid} is used by another mapping"}}
+      else
+        case mapping_pairs(mapping, uuid, at, pairs) do
+          {:ok, pairs} ->
+            {:cont, {:ok, Map.put(mappings, uuid, Map.drop(mapping, ["uuid", "maps"])), pairs}}
+
+          {:error, _} = error ->
+            {:halt, error}
+        end
+      end
+    end)
+    |> case do
+      {:ok, mappings, pairs} -> {:ok, %{collection: parts, mappings: mappings, pairs: pairs}}
+      {:error, _} = error -> error
+    end
+  end
+
+  # Every (source, target) pair the mapping's maps relate, each with what its map says about
+  # it: the map without its uuid and items, plus each item's own props, links and remarks.
+  defp mapping_pairs(mapping, uuid, at, pairs) do
+    mapping["maps"]
+    |> Enum.flat_map(fn entry ->
+      statement = Map.drop(entry, ["uuid", "sources", "targets"])
+
+      for source <- entry["sources"], target <- entry["targets"] do
+        {%{mapping: uuid, source: pair_item(source), target: pair_item(target)},
+         statement |> put_item_details("source", source) |> put_item_details("target", target)}
+      end
+    end)
+    |> Enum.reduce_while({:ok, pairs}, fn {key, value}, {:ok, pairs} ->
+      if Map.has_key?(pairs, key),
+        do: {:halt, {:error, "#{at}: #{describe_pair(key)} is stated more than once"}},
+        else: {:cont, {:ok, Map.put(pairs, key, value)}}
+    end)
+  end
+
+  defp pair_item(item), do: %{type: item["type"], id: item["id-ref"]}
+
+  defp put_item_details(statement, key, item) do
+    case Map.drop(item, ["type", "id-ref"]) do
+      details when map_size(details) == 0 -> statement
+      details -> Map.put(statement, key, details)
+    end
+  end
+
+  defp describe_pair(%{source: source, target: target}),
+    do: "the pair #{source.type} #{source.id} to #{target.type} #{target.id}"
+
+  # The changes between two maps of subjects under `aspect`: subjects added and removed,
+  # and for one in both, each field whose value differs (a value that is not a map is
+  # compared whole).
+  defp keyed(aspect, old, new) do
+    old
+    |> Map.keys()
+    |> Kernel.++(Map.keys(new))
+    |> Enum.uniq()
+    |> Enum.sort_by(&sort_key/1)
+    |> Enum.flat_map(fn subject ->
+      case {Map.fetch(old, subject), Map.fetch(new, subject)} do
+        {:error, {:ok, value}} -> [change(aspect, :added, subject, nil, nil, value)]
+        {{:ok, value}, :error} -> [change(aspect, :removed, subject, nil, value, nil)]
+        {{:ok, same}, {:ok, same}} -> []
+        {{:ok, from}, {:ok, to}} -> fields(aspect, subject, from, to)
+      end
+    end)
+  end
+
+  defp sort_key(%{mapping: mapping, source: source, target: target}),
+    do: {mapping, source.id, source.type, target.id, target.type}
+
+  defp sort_key(subject), do: subject
+
+  defp fields(aspect, subject, %{} = from, %{} = to) do
+    from
+    |> Map.keys()
+    |> Kernel.++(Map.keys(to))
+    |> Enum.uniq()
+    |> Enum.sort()
+    |> Enum.flat_map(fn field ->
+      case {Map.get(from, field), Map.get(to, field)} do
+        {same, same} -> []
+        {old, new} -> [change(aspect, :changed, subject, field, old, new)]
+      end
+    end)
+  end
+
+  defp fields(aspect, subject, from, to), do: [change(aspect, :changed, subject, nil, from, to)]
+
+  defp change(aspect, kind, subject, option, from, to),
+    do: %{aspect: aspect, kind: kind, subject: subject, option: option, from: from, to: to}
 
   # --- identity --------------------------------------------------------------
 
