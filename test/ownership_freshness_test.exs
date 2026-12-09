@@ -11,10 +11,11 @@ defmodule AshCompliance.OwnershipFreshnessTest do
 
   import AshCompliance.Test.OwnershipFixtures
 
-  alias AshCompliance.Ownership.{ControlFile, Freshness}
+  alias AshCompliance.Ownership.{ControlFile, Evidence, Freshness}
 
   @now ~U[2026-11-10 12:00:00Z]
   @producer "module:Producer"
+  @cc81_deps ~w(status_checks_required force_push_blocked deletion_blocked)
 
   defp hours_ago(hours), do: DateTime.add(@now, -hours * 3600, :second)
 
@@ -25,6 +26,58 @@ defmodule AshCompliance.OwnershipFreshnessTest do
   defp assert_unknown(result, reason) do
     assert %{state: :unknown, reason: ^reason} = result
     refute result.state in [:evidenced, :owned]
+  end
+
+  defp compensated_document(opts) do
+    statuses = Keyword.get(opts, :statuses, %{})
+    failed = Keyword.get(opts, :failed, 0)
+
+    declaration =
+      Keyword.get_lazy(opts, :compensation, fn ->
+        %{
+          "checks" => Keyword.get(opts, :declared, @cc81_deps),
+          "review_by" => Keyword.get(opts, :review_by, "2027-03-04"),
+          "reason" => "One maintainer"
+        }
+      end)
+
+    checks =
+      Enum.map(@cc81_deps, fn id ->
+        %{"id" => id, "status" => Map.get(statuses, id, "pass")}
+      end)
+
+    %{
+      "producer" => @producer,
+      "criterion" => "CC8.1",
+      "scope" => "github:site",
+      "environment_class" => "production",
+      "passed" => length(@cc81_deps),
+      "failed" => failed,
+      "compensated" => 1,
+      "checks" =>
+        checks ++
+          [
+            %{
+              "id" => "review_required",
+              "status" => "compensated",
+              "compensation" => declaration
+            }
+          ]
+    }
+  end
+
+  defp compensated_artifact(opts \\ []) do
+    content =
+      Keyword.get_lazy(opts, :content, fn ->
+        opts |> compensated_document() |> Jason.encode!()
+      end)
+
+    artifact(@producer, hours_ago(1), %{content: content, hash: Evidence.sha256(content)})
+  end
+
+  defp eval_cc81(artifacts, now \\ @now, overrides \\ %{}) do
+    row = row("CC8.1", Map.merge(%{"evidence_producer" => @producer}, overrides))
+    Freshness.evaluate_row("CC8.1", row, artifacts, now)
   end
 
   test "fresh evidence from the declared producer is evidenced" do
@@ -435,6 +488,57 @@ defmodule AshCompliance.OwnershipFreshnessTest do
 
       assert %{state: :evidenced, silenced_by: nil} =
                Enum.find(results, &(&1.criterion == "CC6.1"))
+    end
+  end
+
+  describe "a compensated run" do
+    test "reads compensated, never evidenced, while every check holds and the date is current" do
+      result = eval_cc81([compensated_artifact()])
+
+      assert %{state: :compensated} = result
+      refute result.state in [:evidenced, :owned]
+      assert result.detail =~ "compensated"
+    end
+
+    test "a review date that has passed is unknown, never evidenced" do
+      expired = ~U[2027-03-05 12:00:00Z]
+
+      assert %{state: :unknown, reason: :compensation_expired} =
+               eval_cc81([compensated_artifact()], expired, %{"frequency" => "annual"})
+    end
+
+    test "a named check that failed, is unknown or is itself compensated lapses it" do
+      for status <- ["fail", "skipped", "compensated"] do
+        assert %{state: :unknown, reason: :compensation_lapsed} =
+                 eval_cc81([compensated_artifact(statuses: %{"force_push_blocked" => status})])
+      end
+    end
+
+    test "a named check that is missing or unreadable lapses it" do
+      assert %{state: :unknown, reason: :compensation_lapsed} =
+               eval_cc81([
+                 compensated_artifact(declared: ["force_push_blocked", "not_recorded"])
+               ])
+
+      for bad <- [
+            %{"checks" => [], "review_by" => "2027-03-04"},
+            %{"checks" => @cc81_deps, "review_by" => "not-a-date"},
+            %{"checks" => @cc81_deps}
+          ] do
+        assert %{state: :unknown, reason: :compensation_lapsed} =
+                 eval_cc81([compensated_artifact(compensation: bad)])
+      end
+    end
+
+    test "a recorded run with another failure does not read compensated" do
+      assert %{state: :unknown, reason: :compensation_lapsed} =
+               eval_cc81([
+                 compensated_artifact(failed: 1, statuses: %{"deletion_blocked" => "fail"})
+               ])
+    end
+
+    test "an artifact that is not a run summary is unchanged" do
+      assert %{state: :evidenced} = eval_cc81([artifact(@producer, hours_ago(1))])
     end
   end
 end

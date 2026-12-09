@@ -158,11 +158,36 @@ Then:
 | What the producer returned | What the runner writes | How the criterion reads |
 |---|---|---|
 | A production scope whose checks for a criterion all pass | the artifact, then resolves any open finding for it | `:evidenced` |
-| A production scope with a failed check | a `:noncompliant` finding (`evidence_producer_check_failed`), then the artifact | `:unknown`, `:open_failure` |
+| A failed check whose declared compensation holds | the artifact, with that check recorded `:compensated`; no finding, and it resolves any open one | `:compensated` |
+| A production scope with a failed check, or a compensation that no longer holds | a `:noncompliant` finding (`evidence_producer_check_failed`), then the artifact | `:unknown`, `:open_failure` |
 | No result for a declared production scope the producer owns | a finding per declared criterion (`evidence_producer_scope_missing`) | `:unknown`, `:open_failure` |
 | A scope not declared production, or one the producer disowns | the artifact, `:non_production`; no finding | `:unknown`, `:non_production` |
 | A check that is neither `:pass` nor `:fail`, or a criterion it does not declare | nothing | `:unknown` unless other evidence counts |
 | An error, a raise, a malformed result | nothing; `{:error, {:producer_failed, reason}}` | stale, then `:unknown` |
+
+A failed check may declare what offsets it instead of being a bare failure:
+
+```elixir
+%{
+  id: "review_required",
+  status: :fail,
+  criteria: ["CC8.1"],
+  compensation: %{
+    reason: "One maintainer: no second approver can exist, so CI and branch rules carry it",
+    checks: ["status_checks_required", "force_push_blocked", "deletion_blocked"],
+    review_by: ~D[2027-03-04]
+  }
+}
+```
+
+The runner evaluates the declaration, not the producer: the check is recorded
+`:compensated` only while every named check is exactly one `:pass` in the same
+result (a failed, skipped, missing or itself-compensated check does not hold)
+and `review_by` has not passed. A producer never returns `:compensated`; it
+reports the failure and the declaration. A compensated criterion is never
+`:evidenced` and never claims compliance. When the review date passes, or a
+later run's checks no longer hold, the check is a failure again and the usual
+finding is opened.
 
 A run opens every finding before it records any artifact, and resolves earlier
 findings only after its artifacts are written. A write that fails stops the
@@ -237,6 +262,7 @@ criterion it returns one of:
 | State | When |
 |---|---|
 | `:evidenced` | every source the row declares (producer, process, vendor reference) has a well-formed artifact inside the frequency window |
+| `:compensated` | the evidence is current, but a failed check is offset by a declared compensation that still holds; a failure is offset, not shown to operate |
 | `:owned` | a `PLATFORM-ENFORCED` row with no evidence source |
 | `:not_applicable` | declared so, with a rationale |
 | `:unknown` | everything else |
@@ -245,7 +271,9 @@ criterion it returns one of:
 or frequency, no owner, no artifact, a stale artifact, a future-dated one, a
 malformed timestamp or hash, and an artifact from a producer the row does not
 name. A process that did not run inside its window is an overdue source, and
-shows the same way.
+shows the same way. A compensation whose `review_by` date has passed, or whose
+named checks are not all passes in the recorded run, is `:unknown` again, never
+`:evidenced`; an unknown check never compensates.
 
 ## The worker
 
