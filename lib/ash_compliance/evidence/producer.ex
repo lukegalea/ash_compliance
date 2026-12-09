@@ -73,9 +73,27 @@ defmodule AshCompliance.Evidence.Producer do
   """
 
   @typedoc """
+  A compensation a failed check is offset by: the checks it rests on, and the
+  date by which the decision to rely on it is reviewed. It never turns the
+  failure into a pass; `AshCompliance.Evidence.Runner` evaluates it and records
+  a `:compensated` check only while every named check passes and `review_by` has
+  not passed.
+  """
+  @type compensation :: %{
+          required(:checks) => [String.t()],
+          required(:review_by) => Date.t(),
+          optional(:reason) => String.t()
+        }
+
+  @typedoc """
   One check's outcome. Only `:pass` and `:fail` are evidence. A check with any
   other status (skipped, manual, errored) is dropped, so it can never make a
-  criterion evidenced.
+  criterion evidenced, and it never counts as compensating.
+
+  A `:fail` check may carry a `:compensation` declaration. The runner evaluates
+  it and records the check as `:compensated` while it holds. A producer never
+  returns `:compensated`: it reports what it observed, and the runner derives
+  the evidence status.
   """
   @type check :: %{
           required(:id) => String.t(),
@@ -83,7 +101,8 @@ defmodule AshCompliance.Evidence.Producer do
           required(:criteria) => [String.t()],
           optional(:title) => String.t() | nil,
           optional(:resource) => String.t() | nil,
-          optional(:detail) => String.t() | nil
+          optional(:detail) => String.t() | nil,
+          optional(:compensation) => compensation()
         }
 
   @typedoc """

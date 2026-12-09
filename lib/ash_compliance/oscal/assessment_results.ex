@@ -23,11 +23,13 @@ defmodule AshCompliance.Oscal.AssessmentResults do
   ## Never "satisfied"
 
   OSCAL's objective status is `satisfied` or `not-satisfied`. This document never says
-  `satisfied`: the package answers owned, evidenced or unknown, and only an auditor
-  attests. An evidenced criterion therefore has observations and no finding; an unknown
-  one has a `not-satisfied` finding whose reason is `other`, because unknown is never a
-  pass; a noncompliant one has a `not-satisfied` finding whose reason is `fail`. A host's
-  extra finding is `not-satisfied` too, with reason `fail` or `other`.
+  `satisfied`: the package answers owned, evidenced, compensated or unknown, and only
+  an auditor attests. An evidenced criterion therefore has observations and no finding; a
+  compensated one has observations and no finding, and its freshness state says
+  `compensated`, never satisfied; an unknown one has a `not-satisfied` finding
+  whose reason is `other`, because unknown is never a pass; a noncompliant one has a
+  `not-satisfied` finding whose reason is `fail`. A host's extra finding is
+  `not-satisfied` too, with reason `fail` or `other`.
 
   ## Identifiers
 
@@ -189,8 +191,8 @@ defmodule AshCompliance.Oscal.AssessmentResults do
         "observations" => observations,
         "findings" => findings,
         "remarks" =>
-          "No objective is reported as satisfied. Criteria are owned, evidenced or unknown; " <>
-            "an attestation is an auditor's."
+          "No objective is reported as satisfied. Criteria are owned, evidenced, " <>
+            "compensated or unknown; an attestation is an auditor's."
       }
       |> drop_empty()
 

@@ -368,6 +368,12 @@ record a producer's results yourself.
 - **Return only verdicts you observed.** A check with a status other than
   `:pass` or `:fail` is dropped, and a criterion outside `evidence_controls/0`
   is never recorded. Never map "skipped" or "not applicable" to `:pass`.
+- **Declare a compensation, do not assert one.** A failed check may carry
+  `compensation: %{checks: [ids], review_by: ~D[...], reason: "..."}`. The
+  runner evaluates it: the check is recorded `:compensated` only while every
+  named check is a `:pass` in the same result and the date has not passed.
+  Never return `:compensated` yourself; it is derived. A compensated criterion
+  reads `:compensated`, never `:evidenced`, and a lapse is a failure again.
 - **Errors are errors.** Return `{:error, reason}` when the source cannot be
   read. The runner records nothing for an error, a raise, a throw, an exit, an
   unexpected return or a malformed result (a scope returned twice included),

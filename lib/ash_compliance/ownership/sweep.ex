@@ -36,6 +36,15 @@ defmodule AshCompliance.Ownership.Sweep do
   failure is resolved, its evidence counts again. A sweep that cannot read the
   organization's findings fails rather than evaluate without them.
 
+  ## A compensated criterion
+
+  A criterion whose evidence is current but one of whose checks the producer
+  offset by a declared compensation is `:compensated`, not `:evidenced`. That
+  result raises no finding, like an established one, and it resolves a finding
+  an earlier failure left open. When the compensation lapses (its review date
+  passes, or a later run no longer holds it) the criterion is `:unknown` again
+  and the finding is raised.
+
   ## Silencing
 
   The only way to silence a criterion is a `PolicyOverride` waiver for
@@ -144,7 +153,8 @@ defmodule AshCompliance.Ownership.Sweep do
     apply_ops(org, result.criterion, ops, ash_opts)
   end
 
-  # Established again: resolve a finding that is open; never create one.
+  # Established again (including compensated): resolve a finding that is open;
+  # never create one.
   defp file(org, result, existing, now, ash_opts) do
     case existing[result.criterion] do
       %{resolved_at: nil} ->

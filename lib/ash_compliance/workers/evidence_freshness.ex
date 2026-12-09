@@ -7,7 +7,9 @@ if Code.ensure_loaded?(Oban) do
     The scheduled freshness sweep.
 
     Runs `AshCompliance.Ownership.Sweep` for one organization: stale evidence
-    or an overdue process becomes `:unknown` and raises a `Finding`.
+    or an overdue process becomes `:unknown` and raises a `Finding`, while a
+    criterion whose evidence is current but compensated is reported as
+    `:compensated` and raises nothing.
     The worker succeeds whenever the sweep ran, however many criteria came
     out unknown. It reports; it never fails a job, a deploy or a request
     because of what it found. It fails (and Oban retries) only when the sweep

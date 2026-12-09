@@ -5,10 +5,14 @@ defmodule AshCompliance.Ownership.Freshness do
   @moduledoc """
   Pure evaluation of whether each criterion's evidence is current.
 
-  The outcome is one of four states, and none of them says "compliant":
+  The outcome is one of five states, and none of them says "compliant":
 
     * `:evidenced` - every source the row declares has a well-formed artifact
       inside the frequency window
+    * `:compensated` - every source has a fresh artifact whose checks are
+      passes or a declared compensation that still holds, and at least one is
+      compensated: a failure the producer named is offset, but nothing shows
+      the control itself operates
     * `:owned` - a `PLATFORM-ENFORCED` row with no evidence source: an owner
       and a test, nothing to age
     * `:not_applicable` - declared out of scope, with a rationale
@@ -19,11 +23,13 @@ defmodule AshCompliance.Ownership.Freshness do
   or frequency, no owner, no artifact, an artifact that is stale, future-dated
   or malformed, one collected in a non-production environment (its
   `environment_class` is `:non_production`: it proves the code ran, not that the
-  control operates), one collected by a producer the row does not declare, or any
+  control operates), one collected by a producer the row does not declare, any
   artifact of a producer with an open failure for the criterion (an unresolved
   `:noncompliant` finding that names it as its `producer`: the producer's latest
   verdict is a failure, so its earlier passes no longer show that the control
-  operates).
+  operates), and a compensation whose review date has passed or whose named
+  checks no longer all pass in the recorded run. An unknown check never
+  compensates.
 
   An `:unknown` result may be silenced only by an override (a waiver) that has
   a named approver and an expiry, and only until that expiry. See `silencer/4`.
@@ -39,7 +45,7 @@ defmodule AshCompliance.Ownership.Freshness do
   @subject_type "evidence_freshness"
   @subject_id "control"
 
-  @type state :: :evidenced | :owned | :not_applicable | :unknown
+  @type state :: :evidenced | :compensated | :owned | :not_applicable | :unknown
   @type result :: %{
           criterion: String.t(),
           state: state(),
@@ -212,13 +218,19 @@ defmodule AshCompliance.Ownership.Freshness do
 
     case failures do
       [] ->
-        latest = outcomes |> Enum.map(fn {_, {:fresh, at}} -> at end) |> Enum.min(DateTime)
+        latest = outcomes |> Enum.map(fn {_, {_kind, at}} -> at end) |> Enum.min(DateTime)
 
-        %{
-          base(id, :evidenced, nil, "fresh evidence from #{Enum.join(names, ", ")}")
-          | sources: names,
-            latest_at: latest
-        }
+        compensated? = Enum.any?(outcomes, fn {_, {kind, _at}} -> kind == :compensated end)
+
+        {state, detail} =
+          if compensated? do
+            {:compensated,
+             "fresh evidence from #{Enum.join(names, ", ")}; one or more checks are compensated"}
+          else
+            {:evidenced, "fresh evidence from #{Enum.join(names, ", ")}"}
+          end
+
+        %{base(id, state, nil, detail) | sources: names, latest_at: latest}
 
       [{_, reason} | _] ->
         detail = Enum.map_join(failures, "; ", fn {source, why} -> "#{source}: #{why}" end)
@@ -238,17 +250,36 @@ defmodule AshCompliance.Ownership.Freshness do
 
       true ->
         classified = Enum.map(mine, &classify(&1, now))
-        valid = for {:ok, at} <- classified, do: at
 
-        case valid do
-          [] -> {:unknown, worst_invalid(classified)}
-          _ -> freshest(Enum.max(valid, DateTime), now, window)
+        case newest(classified) do
+          nil -> {:unknown, worst_invalid(classified)}
+          {kind, at, reason} -> freshest(kind, at, reason, now, window)
         end
     end
   end
 
-  defp freshest(at, now, window) do
-    if DateTime.diff(now, at) <= window, do: {:fresh, at}, else: {:unknown, :stale}
+  # The newest artifact decides the source's verdict. An artifact whose
+  # compensation lapsed stays in the running: it is a later "failed again",
+  # not a malformed artifact to be ignored.
+  defp newest(classified) do
+    classified
+    |> Enum.flat_map(fn
+      {:ok, at} -> [{:fresh, at, nil}]
+      {:compensated, at} -> [{:compensated, at, nil}]
+      {:lapsed, at, reason} -> [{:lapsed, at, reason}]
+      {:error, _reason} -> []
+    end)
+    |> Enum.sort(fn a, b -> DateTime.compare(elem(a, 1), elem(b, 1)) != :lt end)
+    |> List.first()
+  end
+
+  defp freshest(kind, at, reason, now, window) do
+    cond do
+      DateTime.diff(now, at) > window -> {:unknown, :stale}
+      kind == :lapsed -> {:unknown, reason}
+      kind == :compensated -> {:compensated, at}
+      true -> {:fresh, at}
+    end
   end
 
   defp worst_invalid(classified) do
@@ -273,9 +304,113 @@ defmodule AshCompliance.Ownership.Freshness do
          :ok <- check_not_future(at, now),
          :ok <- check_content(artifact),
          :ok <- check_environment(field(artifact, :environment_class)) do
-      {:ok, at}
+      case compensation(field(artifact, :content), now) do
+        :none -> {:ok, at}
+        :held -> {:compensated, at}
+        {:error, reason} -> {:lapsed, at, reason}
+      end
     end
   end
+
+  # A recorded run may carry checks the runner derived as compensated. The
+  # declaration is re-evaluated here at the sweep's own clock: a date, a
+  # dependency or a parse that no longer holds is a failure again, never a
+  # pass. Content that is not a run summary (any other producer's artifact)
+  # carries no compensation and is left alone.
+  defp compensation(content, now) when is_binary(content) do
+    # Most artifacts are not run summaries; the substring check keeps this from
+    # parsing a scanner's own JSON on every sweep.
+    if :binary.match(content, ~s("compensated")) == :nomatch do
+      :none
+    else
+      case Jason.decode(content) do
+        {:ok, %{} = document} -> document_compensation(document, now)
+        _other -> :none
+      end
+    end
+  end
+
+  defp compensation(_content, _now), do: :none
+
+  defp document_compensation(%{"checks" => checks} = document, now) when is_list(checks) do
+    claimed = Enum.filter(checks, &(is_map(&1) and Map.get(&1, "status") == "compensated"))
+
+    cond do
+      claimed == [] and compensated_count(document) > 0 -> {:error, :compensation_lapsed}
+      claimed == [] -> :none
+      failed?(document, checks) -> {:error, :compensation_lapsed}
+      true -> claims_hold(claimed, checks, now)
+    end
+  end
+
+  defp document_compensation(%{} = document, _now) do
+    if compensated_count(document) > 0, do: {:error, :compensation_lapsed}, else: :none
+  end
+
+  defp compensated_count(document) do
+    case Map.get(document, "compensated", 0) do
+      count when is_integer(count) and count > 0 -> count
+      _absent -> 0
+    end
+  end
+
+  defp failed?(document, checks) do
+    Map.get(document, "failed", 0) not in [0, nil] or
+      Enum.any?(checks, &(is_map(&1) and Map.get(&1, "status") == "fail"))
+  end
+
+  defp claims_hold(claimed, checks, now) do
+    Enum.reduce_while(claimed, :held, fn check, :held ->
+      case claim_holds?(check, checks, now) do
+        :ok -> {:cont, :held}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+  end
+
+  defp claim_holds?(
+         %{"compensation" => %{"checks" => ids, "review_by" => review_by}},
+         checks,
+         now
+       )
+       when is_list(ids) and ids != [] do
+    with true <- Enum.all?(ids, &is_binary/1),
+         {:ok, review_by} <- parse_date(review_by) do
+      cond do
+        Date.compare(review_by, DateTime.to_date(now)) == :lt -> {:error, :compensation_expired}
+        not dependencies_pass?(ids, checks) -> {:error, :compensation_lapsed}
+        true -> :ok
+      end
+    else
+      _other -> {:error, :compensation_lapsed}
+    end
+  end
+
+  defp claim_holds?(_check, _checks, _now), do: {:error, :compensation_lapsed}
+
+  # Every named check must be exactly one pass. A check that is failed,
+  # skipped, missing, duplicated or itself compensated does not hold.
+  defp dependencies_pass?(ids, checks) do
+    ids
+    |> Enum.uniq()
+    |> Enum.all?(fn id ->
+      case Enum.filter(checks, &(is_map(&1) and Map.get(&1, "id") == id)) do
+        [%{"status" => "pass"}] -> true
+        _other -> false
+      end
+    end)
+  end
+
+  defp parse_date(%Date{} = date), do: {:ok, date}
+
+  defp parse_date(text) when is_binary(text) do
+    case Date.from_iso8601(text) do
+      {:ok, date} -> {:ok, date}
+      _other -> :error
+    end
+  end
+
+  defp parse_date(_other), do: :error
 
   # An archived artifact keeps its class as a string.
   defp check_environment(class) when class in [:non_production, "non_production"],

@@ -47,6 +47,15 @@ Requires Elixir 1.20 or later.
 
 ### Added:
 
+- **Compensated evidence.** A producer's failed check may carry a
+  `:compensation` declaration (`:checks`, `:review_by`, optional `:reason`).
+  `AshCompliance.Evidence.Runner.run/3` evaluates it and records the check as
+  `:compensated` only while every named check is a pass and the review date has
+  not passed; a lapse opens the usual finding. `AshCompliance.Ownership.Freshness`
+  gains the `:compensated` state, which raises no finding, never reads
+  `:evidenced`, and returns to `:unknown` when the review date passes or a named
+  check no longer holds. An unknown check never compensates.
+
 - `AshCompliance.Evidence.Producer`, `AshCompliance.Evidence.Runner` and
   `AshCompliance.Evidence.Failure`: a contract for evidence producers and the
   runner every host otherwise writes itself. A producer declares its collector

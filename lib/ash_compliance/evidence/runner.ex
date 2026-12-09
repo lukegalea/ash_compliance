@@ -41,6 +41,24 @@ defmodule AshCompliance.Evidence.Runner do
   evidence for that criterion. A later run of the same scope whose checks for
   the criterion all pass resolves it.
 
+  ## A failed check can declare a compensation
+
+  A check the producer reports as `:fail` may carry a `:compensation`
+  declaration: the other checks of the same criterion and scope it rests on
+  (`:checks`), the date by which the decision is reviewed (`:review_by`), and
+  optionally the written `:reason`. The runner evaluates the declaration itself
+  and records the check with status `:compensated` only while every named check
+  is a `:pass` in the same result and `review_by` has not passed. Nothing else
+  compensates: a named check that failed, is skipped, is missing, is itself
+  compensated, or cannot be read leaves the check failed.
+
+  A compensated check is neither a pass nor a failure. It opens no finding, so
+  the criterion's freshness can count the artifact, but the artifact says
+  `:compensated` and the freshness evaluator reports the criterion as
+  `:compensated`, never as evidenced. If the review date passes, or a later run
+  no longer holds the compensation, the check is a failure again and the usual
+  finding is opened.
+
   ## A declared production scope that does not report is a failure too
 
   A production scope the producer owns that has no result in a run (its
@@ -88,7 +106,8 @@ defmodule AshCompliance.Evidence.Runner do
           environment_class: :production | :non_production,
           artifact_id: String.t(),
           passed: non_neg_integer(),
-          failed: non_neg_integer()
+          failed: non_neg_integer(),
+          compensated: non_neg_integer()
         }
 
   @doc "The subject type of the artifacts and findings the runner writes."
@@ -243,11 +262,21 @@ defmodule AshCompliance.Evidence.Runner do
   defp check_result(result),
     do: malformed("expected a map with :scope, :checks and :collected_at, got #{inspect(result)}")
 
-  defp check_check(_scope, %{id: id, status: status, criteria: criteria})
+  defp check_check(_scope, %{id: id, status: status, criteria: criteria} = check)
        when is_binary(id) and is_atom(status) and is_list(criteria) do
-    if Enum.all?(criteria, &is_binary/1),
-      do: :ok,
-      else: malformed("check #{id}: criteria are not all strings")
+    cond do
+      not Enum.all?(criteria, &is_binary/1) ->
+        malformed("check #{id}: criteria are not all strings")
+
+      status == :compensated ->
+        malformed("check #{id}: :compensated is derived by the runner, not reported")
+
+      Map.has_key?(check, :compensation) ->
+        check_compensation(check)
+
+      true ->
+        :ok
+    end
   end
 
   defp check_check(scope, check),
@@ -255,6 +284,37 @@ defmodule AshCompliance.Evidence.Runner do
       malformed(
         "#{scope}: expected a check with :id, :status and :criteria, got #{inspect(check)}"
       )
+
+  defp check_compensation(%{id: id, status: status}) when status != :fail,
+    do: malformed("check #{id}: :compensation is only for a :fail check, got #{inspect(status)}")
+
+  defp check_compensation(%{id: id, compensation: compensation}) do
+    with true <- is_map(compensation),
+         {:ok, _checks} <- compensation_checks(Map.get(compensation, :checks), id),
+         {:ok, _review_by} <- compensation_date(Map.get(compensation, :review_by)),
+         :ok <- compensation_reason(Map.get(compensation, :reason)) do
+      :ok
+    else
+      false -> malformed("check #{id}: :compensation must be a map")
+      {:error, why} -> malformed("check #{id}: #{why}")
+    end
+  end
+
+  defp compensation_checks(checks, id) when is_list(checks) and checks != [] do
+    if Enum.all?(checks, &(is_binary(&1) and String.trim(&1) != "" and &1 != id)),
+      do: {:ok, checks},
+      else: {:error, ":compensation checks must be other check ids"}
+  end
+
+  defp compensation_checks(_checks, _id),
+    do: {:error, ":compensation checks must be a non-empty list of check ids"}
+
+  defp compensation_date(%Date{} = date), do: {:ok, date}
+  defp compensation_date(_date), do: {:error, ":compensation review_by must be a Date"}
+
+  defp compensation_reason(nil), do: :ok
+  defp compensation_reason(reason) when is_binary(reason), do: :ok
+  defp compensation_reason(_reason), do: {:error, ":compensation reason must be a string"}
 
   defp each_check(items, fun) do
     Enum.reduce_while(items, :ok, fn item, :ok ->
@@ -268,17 +328,22 @@ defmodule AshCompliance.Evidence.Runner do
   defp malformed(detail), do: {:error, {:producer_failed, {:malformed_result, detail}}}
 
   # One entry per criterion the producer declares and at least one of the
-  # scope's pass or fail checks names.
+  # scope's pass, fail or compensated checks names. Compensation is evaluated
+  # over every check the criterion names, including the ones that are dropped
+  # from evidence (a skipped dependency must not count as holding).
   defp per_criterion(run, result) do
-    checks = Enum.filter(result.checks, &(&1.status in [:pass, :fail]))
-
     class =
       if MapSet.member?(run.production, result.scope), do: :production, else: :non_production
 
     for criterion <- run.controls,
-        mine = Enum.filter(checks, &(criterion in &1.criteria)),
+        named = Enum.filter(result.checks, &(criterion in &1.criteria)),
+        mine =
+          named
+          |> compensate(run.now)
+          |> Enum.filter(&(&1.status in [:pass, :fail, :compensated])),
         mine != [] do
       failed = Enum.filter(mine, &(&1.status == :fail))
+      compensated = Enum.filter(mine, &(&1.status == :compensated))
 
       %{
         criterion: criterion,
@@ -287,9 +352,40 @@ defmodule AshCompliance.Evidence.Runner do
         collected_at: result.collected_at,
         source: Map.get(result, :source, %{}),
         checks: mine,
-        failed: failed
+        failed: failed,
+        compensated: compensated
       }
     end
+  end
+
+  # A failed check whose declaration still holds is recorded as compensated;
+  # otherwise it stays failed. Every named check must be exactly one :pass in
+  # the same result, and the review date must not have passed.
+  defp compensate(checks, now) do
+    today = DateTime.to_date(now)
+
+    Enum.map(checks, fn
+      %{status: :fail, compensation: compensation} = check ->
+        if compensation_holds?(check, compensation, checks, today),
+          do: Map.put(check, :status, :compensated),
+          else: check
+
+      check ->
+        check
+    end)
+  end
+
+  defp compensation_holds?(check, %{checks: declared, review_by: review_by}, checks, today) do
+    Date.compare(review_by, today) != :lt and
+      Enum.all?(declared, &dependency_passes?(checks, &1, check.id))
+  end
+
+  defp dependency_passes?(checks, id, self) do
+    id != self and
+      case Enum.filter(checks, &(Map.get(&1, :id) == id)) do
+        [%{status: :pass}] -> true
+        _other -> false
+      end
   end
 
   defp open_missing(run, missing) do
@@ -330,7 +426,8 @@ defmodule AshCompliance.Evidence.Runner do
   end
 
   defp record(run, entry) do
-    passed = length(entry.checks) - length(entry.failed)
+    passed = Enum.count(entry.checks, &(&1.status == :pass))
+    compensated = length(entry.compensated)
 
     content =
       Jason.encode!(%{
@@ -342,6 +439,7 @@ defmodule AshCompliance.Evidence.Runner do
         source: entry.source,
         passed: passed,
         failed: length(entry.failed),
+        compensated: compensated,
         checks: Enum.map(entry.checks, &check_json/1)
       })
 
@@ -368,7 +466,8 @@ defmodule AshCompliance.Evidence.Runner do
          environment_class: entry.class,
          artifact_id: artifact.id,
          passed: passed,
-         failed: length(entry.failed)
+         failed: length(entry.failed),
+         compensated: compensated
        }}
     end
   end
@@ -381,6 +480,17 @@ defmodule AshCompliance.Evidence.Runner do
       resource: Map.get(check, :resource),
       detail: Map.get(check, :detail)
     }
+    |> put_compensation(Map.get(check, :compensation))
+  end
+
+  defp put_compensation(json, nil), do: json
+
+  defp put_compensation(json, compensation) do
+    Map.put(json, :compensation, %{
+      checks: compensation.checks,
+      review_by: Date.to_iso8601(compensation.review_by),
+      reason: Map.get(compensation, :reason)
+    })
   end
 
   # A production criterion whose checks all passed closes the finding an

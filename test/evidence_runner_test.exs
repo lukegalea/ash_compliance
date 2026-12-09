@@ -12,16 +12,22 @@ defmodule AshCompliance.EvidenceRunnerTest do
 
   use AshCompliance.DataCase, async: false
 
-  import AshCompliance.Test.OwnershipFixtures, only: [row: 2]
+  import AshCompliance.Test.OwnershipFixtures, only: [row: 2, tmp_file: 2]
 
+  alias AshCompliance.Domain
   alias AshCompliance.Evidence.Runner
-  alias AshCompliance.Ownership.{Evidence, Freshness}
-  alias AshCompliance.Test.{ScriptedProducer, UnscopedProducer}
+  alias AshCompliance.Ownership.{Evidence, Freshness, Sweep}
+  alias AshCompliance.Test.{CompensationProducer, ScriptedProducer, UnscopedProducer}
 
   @prod "cloud:prod"
   @other "cloud:sandbox"
+  @github "github:site"
+  @cc81 "CC8.1"
+  @dependencies ~w(status_checks_required force_push_blocked deletion_blocked)
+  @review_by ~D[2027-03-04]
   @day1 ~U[2026-12-03 06:00:00.000000Z]
   @day2 ~U[2026-12-04 06:00:00.000000Z]
+  @after_review ~U[2027-03-05 06:00:00.000000Z]
 
   setup do
     %{org: Ecto.UUID.generate()}
@@ -39,18 +45,87 @@ defmodule AshCompliance.EvidenceRunnerTest do
     )
   end
 
-  defp freshness(org, criterion, now, producer \\ ScriptedProducer) do
+  defp freshness(org, criterion, now, producer \\ ScriptedProducer, overrides \\ %{}) do
     {:ok, artifacts} = Evidence.for_control(org, criterion)
     {:ok, findings} = AshCompliance.Domain.findings_for_organization(org, authorize?: false)
     failing = findings |> Freshness.failing() |> Map.get(criterion, [])
 
-    Freshness.evaluate_row(
-      criterion,
-      row(criterion, %{"evidence_producer" => producer.producer()}),
-      artifacts,
-      now,
-      failing
+    row =
+      row(
+        criterion,
+        Map.merge(%{"evidence_producer" => producer.producer()}, overrides)
+      )
+
+    Freshness.evaluate_row(criterion, row, artifacts, now, failing)
+  end
+
+  defp compensation(opts) do
+    %{
+      checks: Keyword.get(opts, :checks, @dependencies),
+      review_by: Keyword.get(opts, :review_by, @review_by),
+      reason: Keyword.get(opts, :reason, "One maintainer")
+    }
+  end
+
+  defp compensated(id, criteria, opts \\ []) do
+    declaration = Keyword.get_lazy(opts, :compensation, fn -> compensation(opts) end)
+    check = check(id, Keyword.get(opts, :status, :fail), criteria)
+    Map.put(check, :compensation, declaration)
+  end
+
+  defp dependencies(statuses) do
+    Enum.flat_map(@dependencies, fn id ->
+      case Map.get(statuses, id, :pass) do
+        :missing -> []
+        status -> [check(id, status, [@cc81])]
+      end
+    end)
+  end
+
+  defp compensating_results(statuses \\ %{}, opts \\ []) do
+    checks =
+      dependencies(statuses) ++ [compensated("review_required", [@cc81], opts)]
+
+    [result(@github, checks, Keyword.get(opts, :at, @day1))]
+  end
+
+  defp run_compensation(org, results, opts) do
+    Runner.run(
+      CompensationProducer,
+      org,
+      Keyword.merge([config: [results: results], production_scopes: [@github]], opts)
     )
+  end
+
+  defp cc81_file(frequency) do
+    row =
+      row(@cc81, %{
+        "evidence_producer" => CompensationProducer.producer(),
+        "frequency" => frequency
+      })
+
+    tmp_file("controls.json", Jason.encode!(%{"criteria" => [row]}))
+  end
+
+  defp sweep_cc81(org, now, frequency \\ "daily") do
+    {:ok, results} =
+      Sweep.run(org, controls_file: cc81_file(frequency), now: now)
+
+    {Enum.find(results, &(&1.criterion == @cc81)), freshness_finding(org, @cc81)}
+  end
+
+  defp freshness_finding(org, control) do
+    org
+    |> then(&Domain.findings_for_organization!(&1, authorize?: false))
+    |> Enum.find(&(&1.control_id == control and &1.subject_type == "evidence_freshness"))
+  end
+
+  defp artifact_body(org, criterion) do
+    org
+    |> artifacts(criterion)
+    |> hd()
+    |> Map.fetch!(:content)
+    |> Jason.decode!()
   end
 
   defp findings(org) do
@@ -345,5 +420,151 @@ defmodule AshCompliance.EvidenceRunnerTest do
   test "a module that is not a producer is refused", %{org: org} do
     assert {:error, {:not_a_producer, Enum}} = Runner.run(Enum, org, [])
     assert {:error, {:not_a_producer, NoSuchModule}} = Runner.run(NoSuchModule, org, [])
+  end
+
+  describe "a declared compensation" do
+    test "all checks holding and a current review date reads compensated, never met", %{org: org} do
+      assert {:ok, [recorded]} = run_compensation(org, compensating_results(), now: @day1)
+
+      assert %{
+               criterion: @cc81,
+               scope: @github,
+               environment_class: :production,
+               passed: 3,
+               failed: 0,
+               compensated: 1
+             } = recorded
+
+      assert open_findings(org) == []
+
+      body = artifact_body(org, @cc81)
+      assert {body["passed"], body["failed"], body["compensated"]} == {3, 0, 1}
+
+      review = Enum.find(body["checks"], &(&1["id"] == "review_required"))
+      assert review["status"] == "compensated"
+
+      assert review["compensation"] == %{
+               "checks" => @dependencies,
+               "review_by" => "2027-03-04",
+               "reason" => "One maintainer"
+             }
+
+      result = freshness(org, @cc81, @day1, CompensationProducer)
+      assert %{state: :compensated} = result
+      refute result.state in [:evidenced, :owned]
+    end
+
+    test "each required check failing lapses the compensation" do
+      for id <- @dependencies do
+        org = Ecto.UUID.generate()
+
+        assert {:ok, [recorded]} =
+                 run_compensation(org, compensating_results(%{id => :fail}), now: @day1)
+
+        # The dependency's own failure is recorded too, so two checks failed.
+        assert {recorded.failed, recorded.compensated} == {2, 0}
+        assert [%{control_id: @cc81, gap: gap}] = open_findings(org)
+        assert gap == Runner.check_failed_gap()
+
+        assert %{state: :unknown, reason: :open_failure} =
+                 freshness(org, @cc81, @day1, CompensationProducer)
+      end
+    end
+
+    test "each required check unknown or missing lapses the compensation" do
+      for id <- @dependencies, shape <- [:unknown, :missing] do
+        org = Ecto.UUID.generate()
+        statuses = %{id => if(shape == :unknown, do: :skipped, else: :missing)}
+
+        assert {:ok, [recorded]} =
+                 run_compensation(org, compensating_results(statuses), now: @day1)
+
+        assert {recorded.failed, recorded.compensated} == {1, 0}
+        assert [%{control_id: @cc81}] = open_findings(org)
+
+        assert %{state: :unknown, reason: :open_failure} =
+                 freshness(org, @cc81, @day1, CompensationProducer)
+      end
+    end
+
+    test "an unknown check never compensates", %{org: org} do
+      results = [
+        result(
+          @github,
+          [
+            check("status_checks_required", :pass, [@cc81]),
+            check("force_push_blocked", :pass, [@cc81]),
+            check("deletion_blocked", :skipped, [@cc81]),
+            compensated("review_required", [@cc81])
+          ],
+          @day1
+        )
+      ]
+
+      assert {:ok, [recorded]} = run_compensation(org, results, now: @day1)
+      assert {recorded.failed, recorded.compensated} == {1, 0}
+      assert [_open] = open_findings(org)
+
+      assert %{state: :unknown, reason: :open_failure} =
+               freshness(org, @cc81, @day1, CompensationProducer)
+    end
+
+    test "a review date that has passed lapses the compensation", %{org: org} do
+      results = compensating_results(%{}, at: @after_review)
+
+      assert {:ok, [recorded]} = run_compensation(org, results, now: @after_review)
+
+      assert {recorded.failed, recorded.compensated} == {1, 0}
+      assert [%{control_id: @cc81, gap: gap}] = open_findings(org)
+      assert gap == Runner.check_failed_gap()
+
+      assert %{state: :unknown, reason: :open_failure} =
+               freshness(org, @cc81, @after_review, CompensationProducer)
+    end
+
+    test "the sweep raises nothing while compensated and raises again after the review date",
+         %{org: org} do
+      assert {:ok, _} = run_compensation(org, compensating_results(), now: @day1)
+
+      assert {%{state: :compensated}, nil} = sweep_cc81(org, @day1)
+
+      assert {%{state: :unknown, reason: :compensation_expired}, finding} =
+               sweep_cc81(org, @after_review, "annual")
+
+      assert finding.status == :unknown
+      assert finding.resolved_at == nil
+      assert finding.explanation =~ "compensation_expired"
+    end
+
+    test "a malformed compensation declaration records nothing", %{org: org} do
+      for bad <- [
+            %{checks: [], review_by: @review_by},
+            %{checks: ["review_required"], review_by: @review_by},
+            %{checks: @dependencies, review_by: "2027-03-04"},
+            %{checks: @dependencies, review_by: @review_by, reason: 1}
+          ] do
+        results = compensating_results(%{}, compensation: bad, at: @day1)
+
+        assert {:error, {:producer_failed, {:malformed_result, _}}} =
+                 run_compensation(org, results, now: @day1)
+      end
+
+      # The runner derives :compensated; a producer that reports it, or pairs a
+      # declaration with a pass, is malformed.
+      for status <- [:compensated, :pass] do
+        results = [
+          result(
+            @github,
+            dependencies(%{}) ++ [compensated("review_required", [@cc81], status: status)],
+            @day1
+          )
+        ]
+
+        assert {:error, {:producer_failed, {:malformed_result, _}}} =
+                 run_compensation(org, results, now: @day1)
+      end
+
+      assert artifacts(org, @cc81) == []
+    end
   end
 end
