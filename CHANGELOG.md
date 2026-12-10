@@ -19,7 +19,7 @@ Requires Elixir 1.20 or later.
 ### Breaking Changes:
 
 - **Removed `AshCompliance.Workers.NotifyProjectors` and
-  `AshCompliance.projectors/0`.** Hosts that scheduled the worker should delete
+  `AshCompliance.projectors()`.** Hosts that scheduled the worker should delete
   the cron entry and the `config :ash_compliance, projectors:` key. Wake-ups
   come from the event log's wake change in `ash_events_projections`, and the
   projector list lives under `config :ash_events_projections, projectors: [...]`
