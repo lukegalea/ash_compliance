@@ -181,8 +181,7 @@ defmodule AshCompliance.MixProject do
         Interop: [
           AshCompliance.Oscal,
           AshCompliance.Oscal.AssessmentResults,
-          AshCompliance.Oscal.Mapping,
-          AshCompliance.Workers.NotifyProjectors
+          AshCompliance.Oscal.Mapping
         ],
         Internals: ~r/.*/
       ]
