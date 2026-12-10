@@ -18,6 +18,15 @@ Requires Elixir 1.20 or later.
 
 ### Breaking Changes:
 
+- **Removed `AshCompliance.Workers.NotifyProjectors` and
+  `AshCompliance.projectors()`.** Hosts that scheduled the worker should delete
+  the cron entry and the `config :ash_compliance, projectors:` key. The worker
+  was a recovery net for missed wake-ups, and nothing replaces it: wake-ups come
+  only from the event log's wake change in `ash_events_projections`, and the
+  projector server has no timer. A host that wants a bound on lag schedules its
+  own call to `AshEvents.Projections.Server.notify/1` with the projector name.
+  The projector list lives under `config :ash_events_projections, projectors:
+  [...]` only.
 - **Rule names are strings.** This follows ash_rules, whose rule IR now holds
   fact names, `one_of` values, variable names and the values of `:atom` facts
   as strings, so no rule text or fact value ever makes an atom. What changes

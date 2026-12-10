@@ -35,9 +35,8 @@ defmodule AshCompliance do
       config :ash_compliance, repo: MyApp.Repo
 
   Include `AshCompliance.Domain` in your Ash domains and add the projector
-  engine's supervisor alongside your own:
-
-      config :ash_compliance, projectors: [MyApp.ComplianceProjector]
+  engine's supervisor alongside your own. The projector list lives under
+  `config :ash_events_projections, projectors: [...]` only.
 
   See the README for the full wiring walkthrough.
   """
@@ -54,12 +53,6 @@ defmodule AshCompliance do
 
           config :ash_compliance, repo: MyApp.Repo
       """
-  end
-
-  @doc "The configured projector modules (the drain worker nudges these)."
-  @spec projectors() :: [module()]
-  def projectors do
-    Application.get_env(:ash_compliance, :projectors, [])
   end
 
   @doc """

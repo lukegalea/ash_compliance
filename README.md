@@ -277,9 +277,7 @@ Wire the repo and the projector engine:
 
 ```elixir
 # config/config.exs
-config :ash_compliance,
-  repo: MyApp.Repo,
-  projectors: [MyApp.ComplianceProjector]
+config :ash_compliance, repo: MyApp.Repo
 
 config :ash_events_projections,
   repo: MyApp.Repo,

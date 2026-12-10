@@ -116,6 +116,11 @@ MFA. The hash on a finding must be traceable to an active `PolicyBundle` row
    `Processes.Approval`/`Processes.Gate`, or from your own authorized action
    with `authorize?: false`. An attempt's `outcome` is never an input: the
    row asks the separation-of-duties decision itself.
+9. **Never emit from a projection op.** Projectors replay events on rebuild
+   and reset, so an emit would fire again for every replayed event. A
+   projector writes its own projection rows and nothing else. To react to a
+   finding, read it from the projection or listen on the action that produced
+   the event.
 
 ## Host wiring checklist
 
