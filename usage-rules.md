@@ -390,6 +390,33 @@ record a producer's results yourself.
   `Runner.subject_type/0`, `Runner.check_failed_gap/0` and
   `Runner.scope_missing_gap/0`.
 
+The GitHub branch-protection producer
+(`AshCompliance.Evidence.Producers.GithubBranchProtection`) is the forge-side
+instance of this contract. Its config keys:
+
+- `:operations` (required): the host module declaring the GitHub reads (an
+  `AshOperations` resource using `AshOperationsGithub.Api`). A collection
+  without it is refused `{:error, {:invalid_config, _}}` before anything is
+  read.
+- `:repositories` (required): `["owner/name", ...]`; each is the scope
+  `"github:owner/name"`, so `scope?/2` needs no declaration in the host.
+- `:min_approvals` (default 1) and `:compensating_control`: `min_approvals: 0`
+  is for a deployment whose forge cannot require an approving review (one
+  maintainer) and needs the written compensation — a `reason`, the
+  `controls` of this producer it rests on (each must be enforced on the same
+  branch), and a `review_by` date. The compensation is a declaration, not a
+  verdict: `review_required` still fails, and its detail says whether the
+  compensation holds.
+
+A scope the forge will not answer about (no access, not found, rate limited, a
+network error) is a provider error, never a failure of the sweep: that scope
+records one `:unknown` check the runner drops, so the criterion reads unknown
+and the usual finding opens, and every other repository still records. Anything
+the producer cannot *parse* (a bypass list that is missing or unshaped, a rule
+that names no ruleset) fails the whole collection: bypass unknown is never read
+as bypass absent. It needs a token that can read the repository's
+administration settings.
+
 A producer that does not fit the runner (a test run reported once, an
 integrity job) uses `AshCompliance.Evidence.Failure.open/2` when its check
 fails and `Failure.resolve/2` when a later one passes, at a grain of its own

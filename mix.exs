@@ -73,6 +73,9 @@ defmodule AshCompliance.MixProject do
     [
       # The rule engine seam: bundles in, results out.
       {:ash_rules, github: "lukegalea/ash_rules"},
+      # The forge operations the GithubBranchProtection producer reads through.
+      {:ash_operations,
+       github: "lukegalea/ash_operations", ref: "db6a3e598735fe753fca19410eb0c777aff3e061"},
       # Control plane storage. Resources resolve their repo through
       # application env (:ash_compliance, :repo), so hosts wire their own.
       # 3.34+/2.14+ is the temporal-resources floor (Phase 3): the
