@@ -350,6 +350,29 @@ defmodule AshCompliance.Evidence.Producers.GithubBranchProtectionTest do
     assert check(site, "review_required").detail =~ "Compensated by status_checks_required"
   end
 
+  test "min_approvals 0 declares the compensation on the review_required check" do
+    site =
+      site(
+        %{},
+        min_approvals: 0,
+        compensating_control: %{
+          reason: "One maintainer: CI gates every change.",
+          controls: ["status_checks_required", "force_push_blocked"],
+          review_by: ~D[2027-03-01]
+        }
+      )
+
+    review = check(site, "review_required")
+
+    assert review.status == :fail
+
+    assert review.compensation == %{
+             checks: ["status_checks_required", "force_push_blocked"],
+             review_by: ~D[2027-03-01],
+             reason: "One maintainer: CI gates every change."
+           }
+  end
+
   defp review(result), do: Enum.find(result.checks, &(&1.id == "review_required"))
 
   test "min_approvals 0 keeps review_required a failure and says whether the compensation holds" do
