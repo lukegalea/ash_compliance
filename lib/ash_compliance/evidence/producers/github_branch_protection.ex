@@ -503,15 +503,18 @@ defmodule AshCompliance.Evidence.Producers.GithubBranchProtection do
             "#{control.reason} Review by #{Date.to_iso8601(control.review_by)}."
       end
 
-    %{
-      plain_check("review_required", resource, false, "an approving review before merge")
-      | detail: "no approving review is required (min_approvals 0). " <> holds,
-        compensation: %{
-          checks: control.controls,
-          review_by: control.review_by,
-          reason: control.reason
-        }
-    }
+    Map.put(
+      %{
+        plain_check("review_required", resource, false, "an approving review before merge")
+        | detail: "no approving review is required (min_approvals 0). " <> holds
+      },
+      :compensation,
+      %{
+        checks: control.controls,
+        review_by: control.review_by,
+        reason: control.reason
+      }
+    )
   end
 
   defp bypass_suffix(missing) do
