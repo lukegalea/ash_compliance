@@ -12,13 +12,29 @@ defmodule AshCompliance.Resource do
   #
   # Same pattern as AshEvents.Projections.InternalResource.
   #
-  # `authorizers:` is passed through. Most resources take none (the host owns
-  # authorization); the two whose rows stand as an approval on record,
-  # `ApprovalAttempt` and `PolicyOverride`, take the policy authorizer and
-  # refuse every write from an actor.
+  # Every resource carries the policy authorizer and one read policy,
+  # `AshCompliance.Checks.ReadScope`: open until a host configures
+  # `:read_scope`, and then filtered to the organization the actor reads in.
+  # Writes stay open to the host, except on a resource that declares its own
+  # write policies (`writes: :declared`): the two whose rows stand as an
+  # approval on record, `ApprovalAttempt` and `PolicyOverride`, refuse every
+  # write from an actor. `extensions:` is passed through.
 
   defmacro __using__(opts) do
     table_suffix = Keyword.fetch!(opts, :table)
+
+    writes =
+      case Keyword.get(opts, :writes, :open) do
+        :declared ->
+          nil
+
+        :open ->
+          quote do
+            policy action_type([:create, :update, :destroy, :action]) do
+              authorize_if(always())
+            end
+          end
+      end
 
     quote do
       @repo Application.compile_env(:ash_compliance, :repo, AshCompliance.TestRepo)
@@ -29,11 +45,20 @@ defmodule AshCompliance.Resource do
       use Ash.Resource,
         domain: AshCompliance.Domain,
         data_layer: AshPostgres.DataLayer,
-        authorizers: unquote(Keyword.get(opts, :authorizers, []))
+        extensions: unquote(Keyword.get(opts, :extensions, [])),
+        authorizers: [Ash.Policy.Authorizer]
 
       postgres do
         table(@table)
         repo(@repo)
+      end
+
+      policies do
+        policy action_type(:read) do
+          authorize_if(AshCompliance.Checks.ReadScope)
+        end
+
+        unquote(writes)
       end
     end
   end

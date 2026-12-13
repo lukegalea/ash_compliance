@@ -227,12 +227,14 @@ projected through the strangler ledger.
 
 ### Policies and authorization (host-owned)
 
-The package ships **no policy blocks** on its resources but two: which actor
-may waive which control is a decision for the host, made by attaching
-`Ash.Policy.Authorizer` to the resources it hosts. The two exceptions are
+Who may look at compliance, and which actor may waive which control, are
+decisions for the host, made in front of these resources: their modules are the
+package's, so a host cannot add a policy to them. Each carries one read policy,
+which scopes a read to the actor's organization when the host says which that is
+(see [Read scope](#read-scope)), and writes are open except on two.
 `ApprovalAttempt` and `PolicyOverride`, whose rows stand as an approval on
-record and name an approver the caller supplies: they read open and refuse
-every write from an actor. A host writes them from its own authorized action
+record and name an approver the caller supplies, refuse every write from an
+actor. A host writes them from its own authorized action
 with `authorize?: false`, or through `Processes.Approval` and
 `Processes.Gate`, which do. The seam is the `actor:`/`authorize?:` options every
 domain interface, `AshCompliance.Oscal` function and
@@ -257,6 +259,26 @@ the joins the control plane exists for. Tenant isolation is asserted by the
 compiler (an override for tenant A never reaches tenant B's compile) and by
 the grain, not by a query filter bolted on at each call site.
 
+### Read scope
+
+A host that shows these rows to its tenants' people names a module that answers
+which organization an actor reads in:
+
+```elixir
+config :ash_compliance, read_scope: MyApp.ComplianceReadScope
+```
+
+Every authorized read of every resource is then filtered to that organization's
+rows and the shared ones (`organization_id: nil`), whichever action, page or
+tool made it. Without the setting, the plain `:read` returns every
+organization's rows.
+
+**Writes are not scoped.** An actor who can reach a write action can write to
+another organization's rows, and some writes return them, so the host checks the
+organization before a write. A row written with no organization is shared with
+every organization. `AshCompliance.ReadScope` lists what the setting covers and
+what it does not. It needs a SAT solver in the host (`:picosat_elixir` or
+`:simple_sat`).
 
 ## Installation
 

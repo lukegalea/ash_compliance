@@ -27,12 +27,9 @@ defmodule AshCompliance.Resources.Finding do
   evidence for the control, however recent (`AshCompliance.Ownership.Freshness`).
   """
 
-  use Ash.Resource,
-    domain: AshCompliance.Domain,
-    data_layer: AshPostgres.DataLayer,
+  use AshCompliance.Resource,
+    table: "findings",
     extensions: [AshEvents.Projections.ProjectionResource]
-
-  @repo Application.compile_env(:ash_compliance, :repo, AshCompliance.TestRepo)
 
   projection_resource do
     grain_fields([:organization_id, :control_id, :subject_type, :subject_id])
@@ -74,14 +71,6 @@ defmodule AshCompliance.Resources.Finding do
     attribute(:producer, :string, public?: true)
 
     timestamps()
-  end
-
-  postgres do
-    table(
-      Application.compile_env(:ash_compliance, :table_prefix, "ash_compliance_") <> "findings"
-    )
-
-    repo(@repo)
   end
 
   actions do
