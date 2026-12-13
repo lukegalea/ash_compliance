@@ -191,8 +191,8 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
     end
   end
 
-  # Every id a client can send comes through here. Reads may be open, and a write on the
-  # row would go through, so the organization is compared here and not left to a policy.
+  # Every id a client can send comes through here. A host need not scope its reads or its
+  # writes, so the organization is compared here and not left to a policy.
   defp fetch_revision(socket, revision_id) when is_binary(revision_id) do
     organization_id = socket.assigns.organization_id
 

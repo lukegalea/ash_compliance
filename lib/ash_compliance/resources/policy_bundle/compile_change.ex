@@ -33,15 +33,14 @@ defmodule AshCompliance.Resources.PolicyBundle.CompileChange do
   end
 
   defp compile(changeset, context) do
-    organization_id =
-      Ash.Changeset.get_argument(changeset, :organization_id) ||
-        Ash.Changeset.get_attribute(changeset, :organization_id)
-
     now = Ash.Changeset.get_argument(changeset, :now)
     declared = declared(changeset, context)
     scheme = Keyword.get(declared, :scheme)
 
     Ash.Changeset.before_action(changeset, fn changeset ->
+      # Read here and not above: `AshCompliance.Changes.WriteScope` may have set it since.
+      organization_id = Ash.Changeset.get_attribute(changeset, :organization_id)
+
       case Compiler.compile([organization_id: organization_id, now: now] ++ declared) do
         {:ok, bundle, lineage} ->
           changeset

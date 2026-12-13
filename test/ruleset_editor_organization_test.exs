@@ -7,8 +7,8 @@ defmodule AshCompliance.RulesetEditorOrganizationTest do
   path when the host names none. Nothing a client sends moves it to another, or brings
   another's revision into it.
 
-  Run with and without an `AshCompliance.ReadScope`, because a scope covers reads only and a
-  host need not have one.
+  Run with no scope, with an `AshCompliance.ReadScope` and with an `AshCompliance.WriteScope`
+  beside it, because a host need not have either.
   """
 
   use AshCompliance.WebConnCase, async: false
@@ -84,16 +84,18 @@ defmodule AshCompliance.RulesetEditorOrganizationTest do
     render_submit(view, "activate_bundle", ids)
   end
 
-  for scoped? <- [false, true] do
-    describe "with #{if scoped?, do: "a", else: "no"} read scope" do
-      setup do
-        if unquote(scoped?) do
-          Application.put_env(:ash_compliance, :read_scope, Scope)
-          on_exit(fn -> Application.delete_env(:ash_compliance, :read_scope) end)
-        end
+  defp scope(keys) do
+    for key <- keys do
+      Application.put_env(:ash_compliance, key, Scope)
+      on_exit(fn -> Application.delete_env(:ash_compliance, key) end)
+    end
 
-        :ok
-      end
+    :ok
+  end
+
+  for keys <- [[], [:read_scope], [:read_scope, :write_scope]] do
+    describe "with #{inspect(keys)} set" do
+      setup do: scope(unquote(keys))
 
       test "no parameter overrides the host's organization", %{conn: conn, other: other} do
         for path <- [
@@ -152,6 +154,18 @@ defmodule AshCompliance.RulesetEditorOrganizationTest do
       {:ok, view, _html} = live(ctx.conn, "/editor?#{query}")
       refute has_element?(view, "#rule-set-editor[data-revision-id]"), query
     end
+  end
+
+  test "under both scopes, the path of another organization writes nothing there", ctx do
+    scope([:read_scope, :write_scope])
+    {:ok, view, _html} = live(ctx.conn, "/routed/#{ctx.other}/editor?revision=#{ctx.theirs.id}")
+    refute open?(view, ctx.theirs)
+    press_everything(view, ctx.theirs)
+
+    assert reload(ctx.theirs).status == :draft
+    assert [_only_theirs] = drafts(ctx.other)
+    assert bundle(ctx.other) == nil
+    assert length(drafts(@org)) == 1
   end
 
   describe "a host that names no organization" do

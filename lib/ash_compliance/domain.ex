@@ -21,8 +21,9 @@ defmodule AshCompliance.Domain do
   By default these calls run authorized-but-unrestricted, except on
   `ApprovalAttempt` and `PolicyOverride`, which refuse every write from an
   actor. A host that configures an `AshCompliance.ReadScope` has every
-  authorized read filtered to the actor's organization; writes are the host's
-  to guard. See the README for the policy story and for the `authorize?: false`
+  authorized read filtered to the actor's organization, and one that configures
+  an `AshCompliance.WriteScope` has every authorized write held to it. See the
+  README for the policy story and for the `authorize?: false`
   conventions this package uses in its trusted internal machinery.
   """
 

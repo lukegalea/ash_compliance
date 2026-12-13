@@ -57,11 +57,23 @@ defmodule AshCompliance.Oscal do
   alias AshCompliance.Domain
   # Aliased for the @spec types only; calls go through the domain interfaces.
   alias AshCompliance.Resources.{Catalog, Profile}
+  alias AshCompliance.WriteScope
 
   # Host-facing entry points default to trusted machinery — no actor, no
   # policy evaluation — because their callers are mix tasks and host consoles.
   # A host that runs imports/exports inside a policy perimeter threads its own
   # `actor:`/`authorize?:` through `opts`; everything below passes them on.
+  # The organization of an import that names none: the one the actor writes in, when the
+  # call is authorized and they write in one. Otherwise the catalog is everyone's.
+  defp writes_in(opts) do
+    with true <- Keyword.get(opts, :authorize?, false),
+         {:ok, organization_id} <- WriteScope.organization(Keyword.get(opts, :actor)) do
+      organization_id
+    else
+      _shared -> nil
+    end
+  end
+
   defp call_opts(opts) do
     [
       actor: Keyword.get(opts, :actor),
@@ -124,7 +136,7 @@ defmodule AshCompliance.Oscal do
   end
 
   def import_catalog(document, opts) when is_map(document) do
-    organization_id = Keyword.get(opts, :organization_id)
+    organization_id = Keyword.get_lazy(opts, :organization_id, fn -> writes_in(opts) end)
     instant = Keyword.get(opts, :published_at) || now()
     opts = call_opts(opts)
 
