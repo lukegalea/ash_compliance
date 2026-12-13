@@ -179,6 +179,11 @@ checkpointing and dead-lettering handled by the projector engine.
   between two `RuleSetRevision`s, over the bundles they pin rather than the
   JSON text: the layer and combining algorithm, each rule by id and each fact
   by name, as plain change maps a host can render or store.
+* **Rule set trials** — `AshCompliance.RuleSet.Trial.run/3` answers recorded
+  evaluations again under a bundle compiled as if a draft `RuleSetRevision`
+  were active (`AshCompliance.Compiler.compile/1` with `:candidate`), and says
+  for each control whose answer would change and which way. One whose recorded
+  answer does not come out again is `:unreproducible`, never `:unchanged`.
 * **Record-level status** — `AshCompliance.status_for/2` evaluates the
   active bundle against one record, read-only, and returns per-rule verdicts
   (`AshCompliance.Status`, `AshCompliance.Status.Verdict`). The host supplies

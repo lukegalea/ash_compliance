@@ -154,7 +154,8 @@ defmodule AshCompliance.MixProject do
           AshCompliance.Compiler.DatabaseSource,
           AshCompliance.Layering,
           AshCompliance.Layering.Default,
-          AshCompliance.RuleSet.Diff
+          AshCompliance.RuleSet.Diff,
+          AshCompliance.RuleSet.Trial
         ],
         "Data plane": [
           AshCompliance.Projector,
