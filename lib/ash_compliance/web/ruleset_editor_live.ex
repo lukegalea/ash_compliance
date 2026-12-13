@@ -18,17 +18,41 @@ defmodule AshCompliance.Web.RulesetEditorLive do
     * `:domain` — **required**. The host Ash domain holding the compliance
       resources and exposing their code interfaces — `AshCompliance.Domain`
       itself, or a host domain that declares the same interfaces.
-    * `:organization` — **required in practice**. The organization_id every
-      read and write is scoped by: an `{module, function, args}` MFA called
-      as `module.function(args ++ [socket])`, or a literal value. A route
-      `:organization_id` (or `:org`) param wins over the option; supplying
-      neither raises at mount with a message saying so.
+    * `:organization` — the organization_id every read and write is scoped
+      by: an `{module, function, args}` MFA called as
+      `module.function(args ++ [socket])`, or a literal value. See
+      "Which organization" below.
     * `:actor` — optional `{module, function, args}`, called as
       `module.function(args ++ [socket])`. The operator's actor threads
       through every call with `authorize?: true`, so the host's policies
       apply to everything the editor does.
     * `:revision` — optional rule set revision id to open, for hosts that
       route to one revision; the route's `:revision` param wins.
+
+  ## Which organization
+
+  The editor works on one organization, from one of two sources:
+
+    * **The host passes `:organization`.** That is the only source. No route
+      or query parameter overrides it, and when it answers `nil` the editor
+      raises instead of looking elsewhere.
+    * **The host does not.** It is the route's own path parameter:
+
+          live "/orgs/:organization_id/compliance", MyAppWeb.Compliance.EditorLive
+
+      An `organization_id` in the query string is never read. The person
+      chooses what is in a path, so the host must check that they belong to
+      that organization before the editor mounts (an `on_mount` hook, or a
+      plug in the route's pipeline). Prefer the option.
+
+  With neither, mounting raises.
+
+  Only that organization's rule set revisions open. Another organization's
+  revision, or a shared one (`organization_id: nil`, whose lifecycle belongs to
+  every organization), is "no such rule set revision", whether its id comes
+  from the URL or from an event, and with or without an
+  `AshCompliance.ReadScope`. Nothing a client sends names the organization a
+  draft, a compile or an activation acts on.
 
   ## Structured form, not DSL text
 
@@ -81,7 +105,9 @@ defmodule AshCompliance.Web.RulesetEditorLive do
 
   defmacro __using__(opts) do
     domain = Keyword.fetch!(opts, :domain)
-    organization = Keyword.get(opts, :organization)
+    # `{:ok, source}` or `:error`: a source the host passed is the only one, even
+    # when it answers nil, so "passed nil" and "not passed" must stay apart.
+    organization = Keyword.fetch(opts, :organization)
     revision = Keyword.get(opts, :revision)
     # NOT `Macro.escape/1`. These options arrive already as AST; escaping AST
     # stores the alias unexpanded and it reaches `apply/3` as a three-tuple
@@ -107,10 +133,11 @@ defmodule AshCompliance.Web.RulesetEditorLive do
       end
 
       @impl true
-      def handle_params(params, _uri, socket) do
+      def handle_params(params, uri, socket) do
         {:noreply,
          RulesetEditorLive.Impl.handle_params(
            params,
+           uri,
            socket,
            @ash_compliance_domain,
            @ash_compliance_organization,

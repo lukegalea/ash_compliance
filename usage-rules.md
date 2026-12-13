@@ -216,8 +216,11 @@ an unknown rule probes: `"rule"`, `"message"`, `"evidence"`, `"subject"`,
 
 `use AshCompliance.Web.RulesetEditorLive, domain: ..., organization: ...,
 actor: ...` mounts the operator editor: `:domain` is required;
-`:organization` is an MFA or literal (a route `:organization_id`/`:org` param
-wins; neither raises at mount); `:actor` is an optional MFA threaded through
+`:organization` is an MFA or literal, and then the only source of the
+organization: no parameter overrides it. Without it, the editor takes the
+route's path parameter `:organization_id` (never the query string), and the
+host must check that the person belongs to it. Neither raises at mount. Only
+that organization's revisions open. `:actor` is an optional MFA threaded through
 with `authorize?: true`. The editor edits **structured facts and rules** —
 rows for {name, type, one_of, missing semantics} and {name, id, severity,
 when_requires/fails_when triples, outcome, gap}, `$name` for a variable —

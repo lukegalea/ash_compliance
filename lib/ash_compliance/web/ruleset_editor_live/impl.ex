@@ -56,12 +56,13 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
   routing to — an active revision edits that rule set, and the next save
   drafts a *new* revision from it, never over what is already live.
   """
-  def handle_params(params, socket, domain, organization, actor_mfa, compile_time_revision) do
+  def handle_params(params, uri, socket, domain, organization, actor_mfa, compile_time_revision) do
     socket =
       assign(socket,
         domain: domain,
-        organization_id: resolve_organization(params, organization, socket),
+        organization_id: resolve_organization(organization, uri, socket),
         actor: resolve_actor(actor_mfa, socket),
+        editor: nil,
         diagnostics: [],
         compiled_bundle: nil
       )
@@ -74,24 +75,63 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
     end
   end
 
-  defp resolve_organization(params, organization, socket) do
-    params["organization_id"] || params["org"] || resolve_option(organization, socket) ||
+  # The host's option is the only source when it passes one, whatever it answers.
+  defp resolve_organization(source, uri, socket) do
+    organization_id =
+      case source do
+        {:ok, option} -> resolve_option(option, socket)
+        :error -> path_organization(uri, socket)
+      end
+
+    canonical(organization_id) ||
       raise """
       ash_compliance: the ruleset editor has no organization.
 
       The editor scopes everything it reads and writes by organization_id, so
       the host must supply it. Pass one at compile time — an MFA called as
-      `module.function(args ++ [socket])`, or a literal:
+      `module.function(args ++ [socket])`, or a literal. It is then the only
+      source, and this is raised when it answers nil:
 
           use AshCompliance.Web.RulesetEditorLive,
             domain: AshCompliance.Domain,
             organization: {MyApp.Org, :current_organization_id, []}
 
-      or put it in the route:
+      or pass none and put it in the route's path (a query string is not read):
 
           live "/orgs/:organization_id/compliance", MyAppWeb.Compliance.EditorLive
       """
   end
+
+  # The params LiveView hands over are the query string's and the path's merged, so the
+  # route is matched again for the path's alone, as LiveView matches it.
+  defp path_organization(uri, socket) do
+    %URI{host: host, path: path} = URI.parse(uri)
+
+    segments =
+      for segment <- String.split(path || "", "/"), segment != "", do: URI.decode(segment)
+
+    script_name = socket.endpoint.script_name()
+
+    segments =
+      if List.starts_with?(segments, script_name),
+        do: Enum.drop(segments, length(script_name)),
+        else: segments
+
+    case Phoenix.Router.route_info(socket.router, "GET", segments, host) do
+      %{path_params: %{"organization_id" => organization_id}} -> organization_id
+      _none -> nil
+    end
+  end
+
+  # A UUID is compared with a stored row's, which is lower case.
+  defp canonical(<<_::288>> = id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, uuid} -> uuid
+      :error -> id
+    end
+  end
+
+  defp canonical(id), do: id
 
   defp resolve_option({module, function, args}, socket),
     do: apply(module, function, args ++ [socket])
@@ -151,9 +191,22 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
     end
   end
 
-  defp fetch_revision(socket, revision_id) do
-    apply(socket.assigns.domain, :get_rule_set_revision_by_id, [revision_id, call_opts(socket)])
+  # Every id a client can send comes through here. Reads may be open, and a write on the
+  # row would go through, so the organization is compared here and not left to a policy.
+  defp fetch_revision(socket, revision_id) when is_binary(revision_id) do
+    organization_id = socket.assigns.organization_id
+
+    case apply(socket.assigns.domain, :get_rule_set_revision_by_id, [
+           revision_id,
+           call_opts(socket)
+         ]) do
+      {:ok, %{organization_id: ^organization_id} = revision} -> {:ok, revision}
+      {:ok, _elsewhere} -> {:error, :not_found}
+      {:error, error} -> {:error, error}
+    end
   end
+
+  defp fetch_revision(_socket, _not_an_id), do: {:error, :not_found}
 
   def editor_from_bundle(revision, bundle) do
     %{

@@ -44,8 +44,9 @@ defmodule AshCompliance.ReadScope do
   `compile_policy_bundle` returns the named organization's compiled rules, and
   `upsert_finding_grain` returns the finding already at that grain. Only an update that
   looks its rows up as the actor (a bulk update of a query) is limited to what they can
-  read. Before a write, the host checks that the organization is the actor's; that includes
-  the organization in the route of `AshCompliance.Web.RulesetEditorLive`.
+  read. Before a write, the host checks that the organization is the actor's. That includes
+  the one in the route's path, when `AshCompliance.Web.RulesetEditorLive` is given no
+  `:organization` and takes it from there.
 
   ## A row with no organization is everyone's
 

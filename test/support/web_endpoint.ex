@@ -39,6 +39,8 @@ defmodule AshCompliance.Web.TestOrg do
 
   def current_organization(_socket), do: @organization_id
 
+  def no_organization(_socket), do: nil
+
   def organization_id, do: @organization_id
 end
 
@@ -50,6 +52,22 @@ defmodule AshCompliance.Web.RulesetEditorWrapper do
   use AshCompliance.Web.RulesetEditorLive,
     domain: AshCompliance.Domain,
     organization: {AshCompliance.Web.TestOrg, :current_organization, []}
+end
+
+defmodule AshCompliance.Web.RoutedRulesetEditorWrapper do
+  @moduledoc false
+
+  # A host that names no organization: the route's path parameter is the only source.
+  use AshCompliance.Web.RulesetEditorLive, domain: AshCompliance.Domain
+end
+
+defmodule AshCompliance.Web.UnresolvedRulesetEditorWrapper do
+  @moduledoc false
+
+  # A host whose organization source has no answer, as for a person in no organization.
+  use AshCompliance.Web.RulesetEditorLive,
+    domain: AshCompliance.Domain,
+    organization: {AshCompliance.Web.TestOrg, :no_organization, []}
 end
 
 defmodule AshCompliance.Web.TestRouter do
@@ -78,6 +96,18 @@ defmodule AshCompliance.Web.TestRouter do
     live("/rule-sets/:revision/editor", RulesetEditorWrapper, :revision,
       as: :revision_ruleset_editor
     )
+
+    live("/routed/editor", RoutedRulesetEditorWrapper, :no_organization,
+      as: :no_organization_editor
+    )
+
+    live("/routed/:organization_id/editor", RoutedRulesetEditorWrapper, :routed,
+      as: :routed_editor
+    )
+
+    live("/unresolved/:organization_id/editor", UnresolvedRulesetEditorWrapper, :unresolved,
+      as: :unresolved_editor
+    )
   end
 end
 
@@ -93,6 +123,9 @@ defmodule AshCompliance.Web.TestEndpoint do
   socket("/live", Phoenix.LiveView.Socket)
 
   plug(Plug.RequestId)
+
+  # As a host's endpoint has it: without it the first render sees no query string.
+  plug(Plug.Parsers, parsers: [:urlencoded], pass: ["*/*"])
 
   plug(Plug.Session,
     store: :cookie,
