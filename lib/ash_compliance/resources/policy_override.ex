@@ -64,8 +64,8 @@ defmodule AshCompliance.Resources.PolicyOverride do
 
   ## Authorization
 
-  Reads are open; the host decides who sees them. No actor may create or
-  destroy an override through the resource: an override silences a rule, and
+  Reads are scoped by the host's `AshCompliance.ReadScope`, as every resource's
+  are, and open without one. No actor may create or destroy an override through the resource: an override silences a rule, and
   its approver and requester are whatever the caller names. A host grants one
   from its own action, which carries the host's policies and its own
   approval, and calls `create_policy_override` with `authorize?: false` there.
@@ -74,7 +74,7 @@ defmodule AshCompliance.Resources.PolicyOverride do
 
   use AshCompliance.Resource,
     table: "policy_overrides",
-    authorizers: [Ash.Policy.Authorizer]
+    writes: :declared
 
   temporal do
     strategy(:context)
@@ -211,11 +211,8 @@ defmodule AshCompliance.Resources.PolicyOverride do
     end
   end
 
+  # Reads: the one read policy every resource here carries (`AshCompliance.Resource`).
   policies do
-    policy action_type(:read) do
-      authorize_if(always())
-    end
-
     policy action_type([:create, :update, :destroy]) do
       authorize_if(never())
     end

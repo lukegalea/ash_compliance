@@ -16,6 +16,17 @@ Nothing has been released yet. Everything below is the initial body of work.
 
 Requires Elixir 1.20 or later.
 
+### Features:
+
+- **`AshCompliance.ReadScope`: one setting scopes every read to the actor's
+  organization.** `config :ash_compliance, read_scope: MyApp.ComplianceReadScope`
+  names a module that answers which organization an actor reads in. Every
+  resource now carries `Ash.Policy.Authorizer` and one read policy
+  (`AshCompliance.Checks.ReadScope`), which filters to that organization's rows
+  and the shared ones. Without the setting nothing changes. With it, a read that
+  is authorized and names no actor gets whatever the module answers for `nil`, so
+  machinery in the host passes `authorize?: false`, as the package's does.
+
 ### Breaking Changes:
 
 - **Removed `AshCompliance.Workers.NotifyProjectors` and

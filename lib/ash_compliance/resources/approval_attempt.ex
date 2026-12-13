@@ -19,8 +19,8 @@ defmodule AshCompliance.Resources.ApprovalAttempt do
 
   ## Authorization
 
-  Reads are open; the host decides who sees them. No actor may write an
-  attempt: the approver on a row is whoever the caller names, so a write from a
+  Reads are scoped by the host's `AshCompliance.ReadScope`, as every resource's
+  are, and open without one. No actor may write an attempt: the approver on a row is whoever the caller names, so a write from a
   request would let anyone put an approval on record in someone else's name.
   Attempts are written by `AshCompliance.Processes.Approval` and
   `AshCompliance.Processes.Gate`, which run `authorize?: false` as trusted
@@ -29,7 +29,7 @@ defmodule AshCompliance.Resources.ApprovalAttempt do
 
   use AshCompliance.Resource,
     table: "approval_attempts",
-    authorizers: [Ash.Policy.Authorizer]
+    writes: :declared
 
   attributes do
     uuid_primary_key(:id)
@@ -124,11 +124,8 @@ defmodule AshCompliance.Resources.ApprovalAttempt do
     end
   end
 
+  # Reads: the one read policy every resource here carries (`AshCompliance.Resource`).
   policies do
-    policy action_type(:read) do
-      authorize_if(always())
-    end
-
     policy action_type(:create) do
       authorize_if(never())
     end
