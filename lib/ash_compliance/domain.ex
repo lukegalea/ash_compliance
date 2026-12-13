@@ -30,6 +30,10 @@ defmodule AshCompliance.Domain do
   use Ash.Domain,
     validate_config_inclusion?: false
 
+  # On every update interface. Called with an id, Ash reads the row first, and by default
+  # answers Forbidden for one that is there and may not be read. This reads it as not found.
+  @by_id [bulk_options: [authorize_with: :filter]]
+
   resources do
     resource(AshCompliance.Resources.Catalog) do
       define(:create_catalog, action: :create)
@@ -66,8 +70,8 @@ defmodule AshCompliance.Domain do
 
     resource(AshCompliance.Resources.ControlRevision) do
       define(:create_control_revision, action: :create)
-      define(:activate_control_revision, action: :activate)
-      define(:withdraw_control_revision, action: :withdraw)
+      define(:activate_control_revision, action: :activate, default_options: @by_id)
+      define(:withdraw_control_revision, action: :withdraw, default_options: @by_id)
       define(:get_control_revision_by_id, action: :read, get_by: [:id])
 
       define(:active_control_revisions, action: :active_for_control, args: [:control_id])
@@ -98,11 +102,11 @@ defmodule AshCompliance.Domain do
 
     resource(AshCompliance.Resources.RuleSetRevision) do
       define(:draft_rule_set_revision, action: :draft)
-      define(:validate_rule_set_revision, action: :validate)
-      define(:approve_rule_set_revision, action: :approve)
-      define(:activate_rule_set_revision, action: :activate)
-      define(:retire_rule_set_revision, action: :retire)
-      define(:revoke_rule_set_revision, action: :revoke)
+      define(:validate_rule_set_revision, action: :validate, default_options: @by_id)
+      define(:approve_rule_set_revision, action: :approve, default_options: @by_id)
+      define(:activate_rule_set_revision, action: :activate, default_options: @by_id)
+      define(:retire_rule_set_revision, action: :retire, default_options: @by_id)
+      define(:revoke_rule_set_revision, action: :revoke, default_options: @by_id)
       define(:get_rule_set_revision_by_id, action: :read, get_by: [:id])
 
       define(:active_rule_set_revisions,
@@ -120,8 +124,8 @@ defmodule AshCompliance.Domain do
 
     resource(AshCompliance.Resources.PolicyBundle) do
       define(:compile_policy_bundle, action: :compile)
-      define(:activate_policy_bundle, action: :activate)
-      define(:retire_policy_bundle, action: :retire)
+      define(:activate_policy_bundle, action: :activate, default_options: @by_id)
+      define(:retire_policy_bundle, action: :retire, default_options: @by_id)
       define(:get_policy_bundle_by_id, action: :read, get_by: [:id])
 
       # Absence is meaningful: no active bundle yet reads as nil.
@@ -142,11 +146,11 @@ defmodule AshCompliance.Domain do
 
     resource(AshCompliance.Resources.TenantPolicySet) do
       define(:create_tenant_policy_set, action: :create)
-      define(:set_active_bundle, action: :set_active_bundle)
+      define(:set_active_bundle, action: :set_active_bundle, default_options: @by_id)
 
       # The membership change: replaces the pinned revision lists, splitting
       # the set's period (slice 5).
-      define(:set_revisions, action: :set_revisions)
+      define(:set_revisions, action: :set_revisions, default_options: @by_id)
 
       define(:get_tenant_policy_set_by_id, action: :read, get_by: [:id])
 
@@ -190,7 +194,12 @@ defmodule AshCompliance.Domain do
       # The projection resource's own write surface, for findings raised
       # outside the event log (`AshCompliance.Ownership.Sweep`).
       define(:upsert_finding_grain, action: :upsert_grain)
-      define(:apply_finding_ops, action: :apply_projection_ops, args: [:ops])
+
+      define(:apply_finding_ops,
+        action: :apply_projection_ops,
+        args: [:ops],
+        default_options: @by_id
+      )
 
       define(:noncompliant_findings,
         action: :noncompliant_for_organization,
@@ -218,7 +227,7 @@ defmodule AshCompliance.Domain do
 
     resource(AshCompliance.Resources.AccessReviewCampaign) do
       define(:open_access_review_campaign, action: :open)
-      define(:close_access_review_campaign, action: :close)
+      define(:close_access_review_campaign, action: :close, default_options: @by_id)
       define(:get_access_review_campaign_by_id, action: :read, get_by: [:id])
 
       define(:access_review_campaigns_for_organization,

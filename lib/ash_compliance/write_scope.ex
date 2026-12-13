@@ -40,7 +40,8 @@ defmodule AshCompliance.WriteScope do
       scope's. Name another organization, or `nil`, and the write is refused. It is never
       corrected.
     * **A changed row must already be the organization's**, as the database has it and not as
-      the record in hand says. Another organization's row and a row that does not exist get
+      the record in hand says; the action's steps then work on the stored fields. Another
+      organization's row and a row that does not exist get
       the same `Ash.Error.Query.NotFound`, before any step of the action reads or writes.
     * **A reference must be one the organization can see**: its own row or a shared one. Any
       other id gets that same `NotFound`, whether or not a row has it.
@@ -50,7 +51,8 @@ defmodule AshCompliance.WriteScope do
       only from `:every` too. A private control or profile may point to a shared catalog.
     * **An upsert** must match on something that includes the organization, so that the row it
       would change is the organization's own.
-    * **A row's own id** is not the caller's to choose, on a create or an update.
+    * **A row's own id** is not the caller's to choose, on a create or an update. A bulk
+      create cannot tell an id that a step set from its own, so it gives each row a new one.
     * **A relationship managed through one of these actions** is refused; write the two rows
       one after the other.
     * **A generic action** is refused. The package has none today.
@@ -63,7 +65,9 @@ defmodule AshCompliance.WriteScope do
   refuse every write from an actor, whatever the scope answers.
 
   A bulk update or destroy under the scope runs one row at a time. `strategy: :atomic`
-  alone is refused for an actor bound to one organization; pass `:stream`.
+  alone is refused for an actor bound to one organization; pass `:stream`. Leave Ash's
+  `authorize_with` and `authorize_query?` options at their defaults when you give a bulk
+  write a query: the other values ask Ash to say which rows it held back.
 
   ## The package's own writes
 

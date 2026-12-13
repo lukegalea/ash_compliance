@@ -305,6 +305,14 @@ defmodule AshCompliance.WriteScopeTest do
 
   defp not_found?(result), do: match?([%NotFound{}], errors(result))
 
+  # The functions by which Ash has the database raise an error. A host's ash_postgres
+  # migrations install them, and this test database is without.
+  defp ash_functions do
+    source = AshPostgres.MigrationGenerator.AshFunctions.install(nil)
+
+    for [_, sql] <- Regex.scan(~r/execute\("""\n(.+?)"""\)/s, source), do: TestRepo.query!(sql)
+  end
+
   # What a refusal says, with the id that was asked for taken out of it.
   defp said({:error, error} = result, id) do
     [%NotFound{resource: resource}] = errors(result)
@@ -469,6 +477,41 @@ defmodule AshCompliance.WriteScopeTest do
         assert said(theirs, record.id) == said(nobodys, gone.id)
         assert same?(record)
       end
+    end
+
+    # The interfaces take an id in place of a record, and Ash then asks for the row first.
+    test "called with an id, says another organization's row is not there", ctx do
+      ash_functions()
+
+      interfaces =
+        for reference <- Ash.Domain.Info.resource_references(Domain),
+            interface <- reference.definitions,
+            into: %{},
+            do: {{reference.resource, interface.action}, interface}
+
+      earlier = DateTime.add(DateTime.utc_now(), -1800)
+
+      for write_scope <- [ByOrganization, nil],
+          {record, action, attrs} <- updates(ctx.rows.b),
+          as_of <- [[], [as_of: earlier]],
+          as_of == [] or Ash.Resource.Info.temporal?(record.__struct__) do
+        Application.put_env(:ash_compliance, :write_scope, write_scope)
+        %{name: name, args: args} = Map.fetch!(interfaces, {record.__struct__, action})
+        {args, attrs} = Map.split(attrs, args || [])
+
+        write = fn id ->
+          apply(Domain, name, [id] ++ Map.values(args) ++ [attrs, [actor: ctx.writer] ++ as_of])
+        end
+
+        nobodys = Ecto.UUID.generate()
+        theirs = write.(record.id)
+        assert not_found?(theirs), inspect({name, as_of, theirs})
+        assert said(theirs, record.id) == said(write.(nobodys), nobodys)
+        assert same?(record)
+      end
+
+      Application.put_env(:ash_compliance, :write_scope, ByOrganization)
+      assert {:ok, _} = Domain.validate_rule_set_revision(ctx.rows.a.draft.id, actor: ctx.writer)
     end
 
     test "changes no shared row, nor adds to one", ctx do
@@ -803,6 +846,32 @@ defmodule AshCompliance.WriteScopeTest do
       end
     end
 
+    test "a bulk create gives a new row a new id, whatever a step sets", ctx do
+      for rows <- [ctx.rows.b, ctx.rows.shared],
+          opts <- [[], [upsert?: true, upsert_fields: [:organization_id, :name]]] do
+        taken = rows.catalog
+        set = &Ash.Changeset.force_change_attribute(&1, :id, taken.id)
+
+        create = fn step ->
+          Ash.bulk_create(
+            [%{name: "bulk #{n()}"}],
+            Resources.Catalog,
+            :create,
+            bulk(ctx, [transform_changeset: step] ++ opts)
+          )
+        end
+
+        assert %{status: :success, records: [%{id: id, organization_id: org}]} = create.(set)
+        refute id == taken.id
+        assert org == ctx.a
+        assert same?(taken)
+
+        # After the first check, and before the second.
+        assert [%Refused{}] = errors(create.(&Ash.Changeset.before_transaction(&1, set)))
+        assert same?(taken)
+      end
+    end
+
     test "the finding at another organization's grain is not returned", ctx do
       fields = [:organization_id, :control_id, :subject_type, :subject_id]
       grain = Map.take(ctx.rows.b.finding, fields)
@@ -900,6 +969,35 @@ defmodule AshCompliance.WriteScopeTest do
       forged = %{ctx.rows.b.control_revision | control_id: ctx.rows.a.control.id}
       assert not_found?(Domain.withdraw_control_revision(forged, actor: ctx.writer))
       assert stored(ctx.rows.b.control_revision).status == :draft
+    end
+
+    test "the action's steps work on the row as it is stored", ctx do
+      theirs = ctx.rows.b.active
+      forged = %{ctx.rows.a.approved | organization_id: ctx.b, name: theirs.name}
+
+      assert {:ok, %{organization_id: org, name: name}} =
+               Domain.activate_rule_set_revision(forged, actor: ctx.writer)
+
+      assert {org, name} == {ctx.a, ctx.rows.a.approved.name}
+      assert stored(theirs).status == :active
+
+      forged = %{ctx.rows.a.reviewed | organization_id: ctx.b}
+      attempts = &Domain.approval_attempts_for_organization!(&1, authorize?: false)
+
+      before = {attempts.(ctx.a), attempts.(ctx.b)}
+
+      for closed_by <- [forged.opened_by, "carol"] do
+        Domain.close_access_review_campaign(forged, %{closed_by: closed_by}, actor: ctx.writer)
+      end
+
+      assert length(attempts.(ctx.a)) == length(elem(before, 0)) + 2
+      assert attempts.(ctx.b) == elem(before, 1)
+    end
+
+    test "what a caller put on the record stays on it", ctx do
+      draft = Ash.Resource.put_metadata(ctx.rows.a.draft, :note, "mine")
+      assert {:ok, updated} = Domain.validate_rule_set_revision(draft, actor: ctx.writer)
+      assert updated.__metadata__.note == "mine"
     end
 
     test "the actor is the one the action runs with", ctx do

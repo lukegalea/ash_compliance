@@ -63,6 +63,9 @@ defmodule AshCompliance.ReadScope do
   `:actor` and `:authorize?` (`AshCompliance.Oscal`, `AshCompliance.Ownership.Package` and
   others): passing them an `:actor` is not enough, pass `authorize?: true` too.
 
+  `AshCompliance.status_for/2` evaluates the bundle of the `:organization` it is given,
+  whoever asks, so the host gives it the organization it has checked.
+
   ## When the setting is missing or wrong
 
   With no module configured every read is open. A misspelled key is no setting, so a host

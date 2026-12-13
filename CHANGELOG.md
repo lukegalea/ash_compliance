@@ -40,6 +40,9 @@ Requires Elixir 1.20 or later.
   with `authorize?: true` and no `:organization_id` then imports into the actor's
   organization, and `AshCompliance.AccessReview.decide/6` reads the row as the
   actor.
+- The domain's update interfaces, called with an id, answer `NotFound` for a row
+  the actor's read scope filters out, as a lookup by id does. Without a read
+  scope nothing changes.
 
 ### Breaking Changes:
 

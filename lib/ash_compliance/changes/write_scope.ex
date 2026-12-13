@@ -149,7 +149,8 @@ defmodule AshCompliance.Changes.WriteScope do
   end
 
   defp held(changeset, organization_id, callback) do
-    with :ok <- own_row(changeset, organization_id),
+    with {:ok, changeset} <- own_row(changeset, organization_id),
+         changeset = new_id(changeset),
          :ok <- own_id(changeset),
          :ok <- own_match(changeset),
          {:ok, changeset} <- in_organization(changeset, organization_id),
@@ -173,18 +174,41 @@ defmodule AshCompliance.Changes.WriteScope do
     end
   end
 
-  # An update or a destroy: the row as the database has it, not as the record says.
-  defp own_row(%{action_type: :create}, _organization_id), do: :ok
+  # An update or a destroy: the row as the database has it, not as the record says. The
+  # steps of the action read the record, so it gets the stored row's fields.
+  defp own_row(%{action_type: :create} = changeset, _organization_id), do: {:ok, changeset}
 
   defp own_row(%{resource: resource, data: data} = changeset, organization_id) do
     key = Map.take(data, Ash.Resource.Info.primary_key(resource))
 
-    case owner(resource, key, changeset) do
-      {:ok, ^organization_id} -> :ok
+    row = row(resource, key, changeset)
+
+    case row && owner_of(row, changeset) do
+      {:ok, ^organization_id} -> {:ok, %{changeset | data: as_stored(data, row)}}
       {:ok, nil} -> refused(changeset, "the row belongs to every organization")
       _another_or_none -> not_found(resource, key)
     end
   end
+
+  defp as_stored(data, %resource{} = row) do
+    names = for attribute <- Ash.Resource.Info.attributes(resource), do: attribute.name
+    Map.merge(data, Map.take(row, names))
+  end
+
+  # A bulk create does not note which fields have their default, so an id that a step set
+  # looks like one that Ash made. The row gets a new one, noted as `own_id/1` expects.
+  defp new_id(%{action_type: :create, context: %{bulk_create: _}} = changeset) do
+    for %{name: name, default: default} when is_function(default, 0) <-
+          Ash.Resource.Info.attributes(changeset.resource),
+        name in Ash.Resource.Info.primary_key(changeset.resource),
+        reduce: changeset do
+      changeset ->
+        changeset = Ash.Changeset.force_change_attribute(changeset, name, default.())
+        %{changeset | defaults: [name | changeset.defaults]}
+    end
+  end
+
+  defp new_id(changeset), do: changeset
 
   # No caller chooses a row's id. An upsert with no identity matches on it, and a hook
   # cannot tell that from a plain create; and a taken id would say that a row has it.
@@ -193,10 +217,6 @@ defmodule AshCompliance.Changes.WriteScope do
       do: refused(changeset, "a row's id is not for this caller to choose"),
       else: :ok
   end
-
-  # A bulk create takes input and never a changeset, and no action accepts an id, so the id
-  # there is the default. Ash does not note it as one.
-  defp given?(%{context: %{bulk_create: _}}, _name), do: false
 
   defp given?(changeset, name),
     do: Map.has_key?(changeset.attributes, name) and name not in changeset.defaults
@@ -299,14 +319,15 @@ defmodule AshCompliance.Changes.WriteScope do
   # Whose the row is: `{:ok, organization_id}`, `{:ok, nil}` for a shared one, or `:none`.
   defp owner(resource, key, changeset) do
     case row(resource, key, changeset) do
-      nil ->
-        :none
+      nil -> :none
+      row -> owner_of(row, changeset)
+    end
+  end
 
-      row ->
-        case Map.fetch(@parents, resource) do
-          {:ok, parent} -> owner(reference(parent), %{id: Map.get(row, parent)}, changeset)
-          :error -> Map.fetch(row, :organization_id)
-        end
+  defp owner_of(%resource{} = row, changeset) do
+    case Map.fetch(@parents, resource) do
+      {:ok, parent} -> owner(reference(parent), %{id: Map.get(row, parent)}, changeset)
+      :error -> Map.fetch(row, :organization_id)
     end
   end
 
