@@ -231,8 +231,9 @@ Who may look at compliance, and which actor may waive which control, are
 decisions for the host, made in front of these resources: their modules are the
 package's, so a host cannot add a policy to them. Each carries one read policy,
 which scopes a read to the actor's organization when the host says which that is
-(see [Read scope](#read-scope)), and writes are open except on two.
-`ApprovalAttempt` and `PolicyOverride`, whose rows stand as an approval on
+(see [Read scope](#read-scope)), and one write policy, which does the same for
+writes (see [Write scope](#write-scope)). Both are open until they are configured,
+except for writes to two resources. `ApprovalAttempt` and `PolicyOverride`, whose rows stand as an approval on
 record and name an approver the caller supplies, refuse every write from an
 actor. A host writes them from its own authorized action
 with `authorize?: false`, or through `Processes.Approval` and
@@ -273,12 +274,33 @@ rows and the shared ones (`organization_id: nil`), whichever action, page or
 tool made it. Without the setting, the plain `:read` returns every
 organization's rows.
 
-**Writes are not scoped.** An actor who can reach a write action can write to
-another organization's rows, and some writes return them, so the host checks the
-organization before a write. A row written with no organization is shared with
-every organization. `AshCompliance.ReadScope` lists what the setting covers and
-what it does not. It needs a SAT solver in the host (`:picosat_elixir` or
-`:simple_sat`).
+`AshCompliance.ReadScope` lists what the setting covers and what it does not. It
+needs a SAT solver in the host (`:picosat_elixir` or `:simple_sat`).
+
+### Write scope
+
+The same module can say which organization an actor writes in:
+
+```elixir
+config :ash_compliance,
+  read_scope: MyApp.ComplianceScope,
+  write_scope: MyApp.ComplianceScope
+```
+
+Every authorized write of every resource is then held to that organization. A new
+row gets it when the caller leaves `organization_id` out, and a write that names
+another is refused. An update of another organization's row, or a reference to
+one, reads as not found, the same as an id no row has. Shared rows
+(`organization_id: nil`) can be read and pointed to, and only an actor the module
+answers `:every` for can create or change one. A caller with no organization
+writes nothing. `AshCompliance.WriteScope` has the whole list.
+
+Without the setting, writes are the host's to guard: it checks the organization
+before each one, and a row written with no organization is shared with everyone.
+
+Seeds, jobs and other code with no person behind it pass `authorize?: false`, or
+an actor the module answers `:every` for. Give them one or the other before
+turning the setting on: a write that names no actor is refused.
 
 ## Installation
 

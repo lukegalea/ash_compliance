@@ -36,10 +36,13 @@ open it, these rules from it still apply:
   (append-only, "why") are different artifacts. No code path rewrites either.
 - Missing evidence is never compliance. `unknown` never collapses to
   `compliant`.
-- Every resource carries one read policy, `AshCompliance.Checks.ReadScope`,
-  which is open until a host configures `:read_scope`. The package ships no
-  other policy, except on `ApprovalAttempt` and `PolicyOverride`, which refuse
-  every write from an actor. The host owns authorization, writes included.
+- Every resource carries one read policy, `AshCompliance.Checks.ReadScope`, and
+  one write policy, `AshCompliance.Checks.WriteScope`. Each is open until a host
+  configures `:read_scope` or `:write_scope`. `ApprovalAttempt` and
+  `PolicyOverride` refuse every write from an actor instead. The host owns
+  every other authorization decision. A new write action goes in the tables of
+  `test/write_scope_test.exs`, and a new field that holds a row's id goes in
+  `AshCompliance.Changes.WriteScope`.
   `authorize?: false` appears only in trusted machinery, with a justification
   comment at each site.
 - Tenancy is an explicit `organization_id` attribute, not Ash multitenancy.

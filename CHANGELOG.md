@@ -25,9 +25,24 @@ Requires Elixir 1.20 or later.
   (`AshCompliance.Checks.ReadScope`), which filters to that organization's rows
   and the shared ones. Without the setting nothing changes. With it, a read that
   is authorized and names no actor gets whatever the module answers for `nil`, so
-  machinery in the host passes `authorize?: false`, as the package's does. Writes
-  are not scoped, and an answer that is not one of the documented three reads
-  nothing.
+  machinery in the host passes `authorize?: false`, as the package's does. An
+  answer that is not one of the documented three reads nothing.
+- **`AshCompliance.WriteScope`: one setting holds every write to the actor's
+  organization.** `config :ash_compliance, write_scope: MyApp.ComplianceScope`
+  names a module with the same callback as a read scope; one module can be both.
+  Every authorized create, update, destroy, upsert and bulk write is then held to
+  the answer: a new row takes the scope's organization, a write that names another
+  is refused, and another organization's row or id reads as not found. Only an
+  actor answered `:every` writes a shared row. Without the setting nothing
+  changes. With it, a write that names no actor is refused, so seeds and jobs in
+  the host pass `authorize?: false`, and an atomic-only bulk update is refused
+  for an actor bound to one organization. `AshCompliance.Oscal.import_catalog/2`
+  with `authorize?: true` and no `:organization_id` then imports into the actor's
+  organization, and `AshCompliance.AccessReview.decide/6` reads the row as the
+  actor.
+- The domain's update interfaces, called with an id, answer `NotFound` for a row
+  the actor's read scope filters out, as a lookup by id does. Without a read
+  scope nothing changes.
 
 ### Breaking Changes:
 

@@ -30,6 +30,7 @@ defmodule AshCompliance.AccessReview do
   alias AshCompliance.AccessReview.Merge
   alias AshCompliance.Domain
   alias AshCompliance.Processes.Completion
+  alias AshCompliance.WriteScope
 
   @template "effective_access_review"
 
@@ -163,7 +164,9 @@ defmodule AshCompliance.AccessReview do
   @spec decide(String.t(), String.t(), :keep | :revoke, String.t() | nil, [String.t()], keyword()) ::
           {:ok, struct()} | {:error, term()}
   def decide(row_id, reviewer_id, decision, reason, delegators \\ [], opts \\ []) do
-    with {:ok, row} <- Domain.get_access_review_row_by_id(row_id, authorize?: false) do
+    ash_opts = [actor: opts[:actor], authorize?: Keyword.get(opts, :authorize?, false)]
+
+    with {:ok, row} <- Domain.get_access_review_row_by_id(row_id, row_opts(ash_opts)) do
       Domain.record_access_review_decision(
         %{
           campaign_id: row.campaign_id,
@@ -173,10 +176,14 @@ defmodule AshCompliance.AccessReview do
           reason: reason,
           delegators: delegators
         },
-        actor: opts[:actor],
-        authorize?: Keyword.get(opts, :authorize?, false)
+        ash_opts
       )
     end
+  end
+
+  # Under a write scope, a row the caller cannot read is a row that is not there.
+  defp row_opts(ash_opts) do
+    if WriteScope.configured(), do: ash_opts, else: [authorize?: false]
   end
 
   @doc """

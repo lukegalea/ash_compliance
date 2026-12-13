@@ -47,6 +47,9 @@ defmodule AshCompliance.Web.RulesetEditorLive do
 
   With neither, mounting raises.
 
+  Under an `AshCompliance.WriteScope` a write for an organization that is not the
+  actor's is refused as well, whichever source named it.
+
   Only that organization's rule set revisions open. Another organization's
   revision, or a shared one (`organization_id: nil`, whose lifecycle belongs to
   every organization), is "no such rule set revision", whether its id comes

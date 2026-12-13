@@ -36,23 +36,23 @@ defmodule AshCompliance.ReadScope do
   It says whose rows these are, and nothing about whether this actor may look at compliance
   at all. That stays the host's decision, in front of the read.
 
-  ## Writes are not scoped
+  ## Writes have a scope of their own
 
-  This setting does not stop an actor who can reach a write action from writing to another
-  organization. A create takes whatever `organization_id` it is given, and an update acts on
-  whatever record it is given. Some writes also return what the actor could not read:
-  `compile_policy_bundle` returns the named organization's compiled rules, and
-  `upsert_finding_grain` returns the finding already at that grain. Only an update that
-  looks its rows up as the actor (a bulk update of a query) is limited to what they can
-  read. Before a write, the host checks that the organization is the actor's. That includes
-  the one in the route's path, when `AshCompliance.Web.RulesetEditorLive` is given no
-  `:organization` and takes it from there.
+  This setting covers reads. `AshCompliance.WriteScope` holds writes to the organization the
+  actor writes in, with the same callback; a host with tenants sets both. Until
+  `:write_scope` is configured, writes are the host's to guard: a create takes the
+  `organization_id` it is given, an update acts on the record it is given, and some writes
+  return a row (`compile_policy_bundle` the compiled rules, `upsert_finding_grain` the finding
+  at that grain). The host then checks, before a write, that the organization is the actor's.
+  That includes the one in the route's path, when `AshCompliance.Web.RulesetEditorLive` is
+  given no `:organization` and takes it from there.
 
   ## A row with no organization is everyone's
 
   On the five resources above, leaving `organization_id` out of a write publishes the row to
   every organization, and so does `AshCompliance.Oscal.import_catalog/2` without
-  `:organization_id`. The row is shared whatever it points to: a control with no organization
+  `:organization_id`. Under a write scope that takes an actor who writes across
+  organizations; for anyone else a row left without one is their organization's. The row is shared whatever it points to: a control with no organization
   is shared even when its catalog is private. A revision added to a shared catalog, control
   or profile is shared with it.
 
@@ -62,6 +62,9 @@ defmodule AshCompliance.ReadScope do
   machinery reads, and it is the default of the functions outside the domain that take
   `:actor` and `:authorize?` (`AshCompliance.Oscal`, `AshCompliance.Ownership.Package` and
   others): passing them an `:actor` is not enough, pass `authorize?: true` too.
+
+  `AshCompliance.status_for/2` evaluates the bundle of the `:organization` it is given,
+  whoever asks, so the host gives it the organization it has checked.
 
   ## When the setting is missing or wrong
 
@@ -103,14 +106,16 @@ defmodule AshCompliance.ReadScope do
     end
   end
 
-  defp checked(:every), do: :every
+  @doc false
+  @spec checked(term()) :: scope()
+  def checked(:every), do: :every
 
-  defp checked({:ok, id}) do
+  def checked({:ok, id}) do
     case Ecto.UUID.cast(id) do
       {:ok, organization_id} -> {:ok, organization_id}
       :error -> :none
     end
   end
 
-  defp checked(_none), do: :none
+  def checked(_none), do: :none
 end

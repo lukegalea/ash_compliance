@@ -112,9 +112,12 @@ MFA. The hash on a finding must be traceable to an active `PolicyBundle` row
    interface. A host with tenants sets `config :ash_compliance, read_scope:
    MyApp.ComplianceReadScope` (an `AshCompliance.ReadScope`): every authorized
    read is then filtered to the actor's organization and the shared rows.
-   Without it the plain `:read` returns every organization's rows. Writes are
-   not scoped: check the organization before you call one for an actor, and
-   never leave `organization_id` out of a tenant's row, which shares it with all.
+   Without it the plain `:read` returns every organization's rows. It sets
+   `write_scope:` too (an `AshCompliance.WriteScope`; the same module will do):
+   every authorized write is then held to the actor's organization, and a write
+   with no actor is refused, so seeds and jobs pass `authorize?: false`. Without
+   it, check the organization before you call a write for an actor, and never
+   leave `organization_id` out of a tenant's row, which shares it with all.
    `ApprovalAttempt` and `PolicyOverride` stand as an approval on record, so
    they refuse every write from an actor. Write them through
    `Processes.Approval`/`Processes.Gate`, or from your own authorized action
