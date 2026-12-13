@@ -31,6 +31,19 @@ Requires Elixir 1.20 or later.
 
 ### Breaking Changes:
 
+- **The ruleset editor takes its organization from the host, not the URL.** A
+  request parameter could replace the organization the host passed to
+  `AshCompliance.Web.RulesetEditorLive`, and the editor then read and wrote that
+  other organization's rule sets and bundles. What changes for a host:
+  - With `:organization`, that is the only source. A route's `:organization_id`
+    no longer overrides it, and an answer of `nil` raises.
+  - Without it, the organization is the route's path parameter
+    `:organization_id`. The query string is never read.
+  - The `org` parameter is gone, in the path and in the query string. Name the
+    path parameter `:organization_id`, or pass `:organization`.
+  - Only the editor's own organization's revisions open, with or without a read
+    scope. Another organization's, or a shared one (`organization_id: nil`), is
+    "no such rule set revision". Change a shared revision through the domain.
 - **Removed `AshCompliance.Workers.NotifyProjectors` and
   `AshCompliance.projectors()`.** Hosts that scheduled the worker should delete
   the cron entry and the `config :ash_compliance, projectors:` key. The worker

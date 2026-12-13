@@ -53,7 +53,7 @@ config :ash_compliance, AshCompliance.Web.TestEndpoint,
   pubsub_server: AshCompliance.TestPubSub,
   secret_key_base: String.duplicate("a", 64),
   live_view: [signing_salt: String.duplicate("b", 32)],
-  render_errors: [formats: [html: {AshCompliance.Web.ErrorView, :render, []}], layout: false]
+  render_errors: [formats: [html: AshCompliance.Web.ErrorView], layout: false]
 
 config :logger, level: :warning
 

@@ -274,29 +274,6 @@ defmodule AshCompliance.RulesetEditorLiveTest do
     end
   end
 
-  describe "organization scoping" do
-    test "the route's organization_id overrides the host's MFA", %{conn: conn} do
-      route_org = Ecto.UUID.generate()
-
-      {:ok, view, _html} = live(conn, "/orgs/#{route_org}/editor")
-
-      assert has_element?(
-               view,
-               "#ruleset-editor-live[data-organization-id='#{route_org}']"
-             )
-
-      name = "routed-org-" <> AshCompliance.Support.unique()
-
-      view
-      |> element("#draft-form")
-      |> render_submit(%{"state" => Jason.encode!(state_params(name))})
-
-      assert [%{organization_id: ^route_org}] = drafts_for(route_org)
-      # The host's own org saw nothing.
-      assert drafts_for(@org) == []
-    end
-  end
-
   # ── Fixtures ────────────────────────────────────────────────────────────────
 
   defp state_params(name) do
