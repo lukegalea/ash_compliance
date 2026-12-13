@@ -18,6 +18,13 @@ Requires Elixir 1.20 or later.
 
 ### Features:
 
+- **`AshCompliance.RuleSet.Trial`: what a draft rule set would change.**
+  `run/3` answers recorded evaluations again under a candidate bundle and types
+  each control's answer: `:pass_to_fail`, `:fail_to_pass`, `:known_to_unknown`,
+  `:unknown_to_known`, `:unreproducible`, `:failed`, `:same_answer` or
+  `:unchanged`, with the rules that changed and the highest severity they
+  declare. `AshCompliance.Compiler.compile/1` takes `:candidate`, a revision to
+  compile as if it were active. Both are additive.
 - **`AshCompliance.ReadScope`: one setting scopes every read to the actor's
   organization.** `config :ash_compliance, read_scope: MyApp.ComplianceReadScope`
   names a module that answers which organization an actor reads in. Every

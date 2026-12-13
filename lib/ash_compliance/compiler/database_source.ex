@@ -14,8 +14,15 @@ defmodule AshCompliance.Compiler.DatabaseSource do
   bundles. Its lineage and manifest revision are the revision-level forms the
   `PolicyBundle` has always stored.
 
-  Options: `:organization_id` (required) and `:now` (the compile clock,
-  defaulting to now truncated to seconds).
+  Options: `:organization_id` (required), `:now` (the compile clock,
+  defaulting to now truncated to seconds) and `:candidate`.
+
+  `:candidate` is a `RuleSetRevision` that need not be active. The gather is
+  then the one that would hold if it were: it takes the place of the active
+  revision of its organization and name, as `activate` would have it, whatever
+  its status. Nothing is written. This is how a draft is compiled for a trial
+  (`AshCompliance.RuleSet.Trial`); a bundle that goes into force is compiled
+  without it, from what is active.
   """
 
   @behaviour AshCompliance.Compiler.ContributionSource
@@ -31,15 +38,18 @@ defmodule AshCompliance.Compiler.DatabaseSource do
     organization_id = Keyword.fetch!(opts, :organization_id)
     now = Keyword.get(opts, :now) || DateTime.utc_now() |> DateTime.truncate(:second)
 
-    inputs = %{
-      organization_id: organization_id,
-      now: now,
-      rule_sets: active_rule_sets(organization_id, now),
-      profile_revisions: profile_revisions(organization_id),
-      overrides: valid_overrides(organization_id, now)
-    }
-
-    with {:ok, adds, schema} <- decode_sources(inputs) do
+    with {:ok, rule_sets} <-
+           organization_id
+           |> active_rule_sets(now)
+           |> with_candidate(opts[:candidate], organization_id),
+         inputs = %{
+           organization_id: organization_id,
+           now: now,
+           rule_sets: rule_sets,
+           profile_revisions: profile_revisions(organization_id),
+           overrides: valid_overrides(organization_id, now)
+         },
+         {:ok, adds, schema} <- decode_sources(inputs) do
       {:ok,
        %{
          contributions:
@@ -67,6 +77,25 @@ defmodule AshCompliance.Compiler.DatabaseSource do
     # swap.
     Domain.active_rule_set_revisions!(organization_id, as_of: now, authorize?: false)
   end
+
+  defp with_candidate(active, nil, _organization_id), do: {:ok, active}
+
+  defp with_candidate(_active, %{scheme: scheme}, _organization_id) when not is_nil(scheme),
+    do: {:error, "the candidate belongs to the layering scheme #{scheme}, not to this compile"}
+
+  defp with_candidate(active, %{organization_id: owner} = candidate, organization_id)
+       when owner in [nil, organization_id] do
+    others =
+      Enum.reject(active, fn revision ->
+        revision.id == candidate.id or
+          (revision.organization_id == owner and revision.name == candidate.name)
+      end)
+
+    {:ok, others ++ [candidate]}
+  end
+
+  defp with_candidate(_active, _candidate, _organization_id),
+    do: {:error, "the candidate belongs to another organization"}
 
   defp profile_revisions(organization_id) do
     # Absence is meaningful: no tenant policy set yet means no tailoring, so

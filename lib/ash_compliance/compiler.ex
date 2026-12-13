@@ -110,9 +110,10 @@ defmodule AshCompliance.Compiler do
       (default `AshCompliance.Compiler.DatabaseSource`).
     * `:context` — the resolution context (default: the source's, else `%{}`).
     * every other option reaches the source's `gather/1`; the default source
-      takes `:organization_id` (required) and `:now` (the compile clock,
+      takes `:organization_id` (required), `:now` (the compile clock,
       defaulting to now truncated to seconds — waiver expiry and the
-      revision as-of read are evaluated against it, and tests pin it).
+      revision as-of read are evaluated against it, and tests pin it) and
+      `:candidate` (a revision to compile as if it were active).
 
   Returns `{:ok, bundle, lineage}` or `{:error, errors}`. The lineage is the
   source's (`c:AshCompliance.Compiler.ContributionSource.lineage/2`), else the
