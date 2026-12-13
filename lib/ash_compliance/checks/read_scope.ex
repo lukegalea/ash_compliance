@@ -5,8 +5,8 @@ defmodule AshCompliance.Checks.ReadScope do
   @moduledoc """
   The row is one of the organization the actor reads in (`AshCompliance.ReadScope`).
 
-  On the read policy of every `ash_compliance` resource. It narrows a read and never
-  refuses one, and it does not query: the organization is the host's answer about the
+  On the read policy of every `ash_compliance` resource. It narrows a read, and refuses one
+  only for an actor who reads in no organization. It does not query: the organization is the host's answer about the
   actor, and the rest is the filter below, run by the database with the read.
 
   A resource that neither carries an `organization_id` nor has a parent named here matches
@@ -26,8 +26,8 @@ defmodule AshCompliance.Checks.ReadScope do
   def filter(actor, %{resource: resource}, _opts) do
     case ReadScope.organization(actor) do
       :every -> true
-      {:ok, organization_id} when not is_nil(organization_id) -> rows(resource, organization_id)
-      _none -> false
+      {:ok, organization_id} -> rows(resource, organization_id)
+      :none -> false
     end
   end
 

@@ -271,7 +271,14 @@ config :ash_compliance, read_scope: MyApp.ComplianceReadScope
 Every authorized read of every resource is then filtered to that organization's
 rows and the shared ones (`organization_id: nil`), whichever action, page or
 tool made it. Without the setting, the plain `:read` returns every
-organization's rows. See `AshCompliance.ReadScope`.
+organization's rows.
+
+**Writes are not scoped.** An actor who can reach a write action can write to
+another organization's rows, and some writes return them, so the host checks the
+organization before a write. A row written with no organization is shared with
+every organization. `AshCompliance.ReadScope` lists what the setting covers and
+what it does not. It needs a SAT solver in the host (`:picosat_elixir` or
+`:simple_sat`).
 
 ## Installation
 

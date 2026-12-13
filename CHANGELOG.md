@@ -25,7 +25,9 @@ Requires Elixir 1.20 or later.
   (`AshCompliance.Checks.ReadScope`), which filters to that organization's rows
   and the shared ones. Without the setting nothing changes. With it, a read that
   is authorized and names no actor gets whatever the module answers for `nil`, so
-  machinery in the host passes `authorize?: false`, as the package's does.
+  machinery in the host passes `authorize?: false`, as the package's does. Writes
+  are not scoped, and an answer that is not one of the documented three reads
+  nothing.
 
 ### Breaking Changes:
 
