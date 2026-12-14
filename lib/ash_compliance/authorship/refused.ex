@@ -20,5 +20,5 @@ defmodule AshCompliance.Authorship.Refused do
       "who wrote this draft is not on record: copy it to a new draft, and have somebody else put that one into force"
 
   def message(%{reason: :not_a_person}),
-    do: "only a person with an active account, acting for themselves, puts a rule set into force"
+    do: "only a person with an active account puts a rule set into force"
 end
