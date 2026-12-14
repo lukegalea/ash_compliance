@@ -43,6 +43,8 @@ open it, these rules from it still apply:
   every other authorization decision. A new write action goes in the tables of
   `test/write_scope_test.exs`, and a new field that holds a row's id goes in
   `AshCompliance.Changes.WriteScope`.
+  `AshCompliance.Authorship` is not a policy: it says who may not put a revision
+  into force, and it holds under `authorize?: false` too.
   `authorize?: false` appears only in trusted machinery, with a justification
   comment at each site.
 - Tenancy is an explicit `organization_id` attribute, not Ash multitenancy.
