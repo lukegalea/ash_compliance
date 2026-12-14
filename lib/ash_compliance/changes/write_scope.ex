@@ -30,6 +30,7 @@ defmodule AshCompliance.Changes.WriteScope do
     profile_revision_id: Resources.ProfileRevision,
     profile_revision_ids: Resources.ProfileRevision,
     rule_set_revision_ids: Resources.RuleSetRevision,
+    based_on_id: Resources.RuleSetRevision,
     active_policy_bundle_id: Resources.PolicyBundle,
     campaign_id: Resources.AccessReviewCampaign,
     row_id: Resources.AccessReviewRow

@@ -34,6 +34,12 @@ defmodule AshCompliance.Resources.RuleSetRevision do
   `rules_json` is the serialized `AshRules.Ir.Bundle` JSON; `content_hash` is
   its content hash, so two revisions of the same content are interchangeable.
 
+  ## Who wrote it, and who puts it into force
+
+  `author_ids` is who wrote the rules, and a host that configures
+  `AshCompliance.Authorship` has `activate` refused to every one of them. Without the
+  setting the field stays `nil` and `activate` asks nobody.
+
   ## The period records when each status held (Phase 3, temporal resources)
 
   This is a **temporal resource** (`strategy :context`, period attribute
@@ -157,6 +163,17 @@ defmodule AshCompliance.Resources.RuleSetRevision do
       public?: true
     )
 
+    attribute(:author_ids, {:array, :string},
+      public?: true,
+      description:
+        "Who wrote these rules, as the host names people (AshCompliance.Authorship): nil when nobody knows, empty when the system drafted them."
+    )
+
+    attribute(:based_on_id, :uuid,
+      public?: true,
+      description: "The revision this one was made from, if the caller said so."
+    )
+
     # The null-when-inactive flag in the `one_active_per_name` exclusion —
     # see the moduledoc for why it is the waiver `scope_key` trick inverted,
     # and why the two must not be conflated. Not public: constraint plumbing.
@@ -218,8 +235,11 @@ defmodule AshCompliance.Resources.RuleSetRevision do
         :combining,
         :source_module,
         :rules_json,
-        :content_hash
+        :content_hash,
+        :based_on_id
       ])
+
+      change({AshCompliance.Resources.RuleSetRevision.Changes.RecordAuthors, []})
     end
 
     update :validate do
@@ -271,6 +291,9 @@ defmodule AshCompliance.Resources.RuleSetRevision do
       # predecessor of the same name retires in this transaction, at the
       # same write instant.
       change({AshCompliance.Resources.RuleSetRevision.Changes.RetirePredecessor, []})
+
+      # After RetirePredecessor, because its hook goes outside that one.
+      change({AshCompliance.Resources.RuleSetRevision.Changes.RefuseAuthors, []})
     end
 
     update :retire do

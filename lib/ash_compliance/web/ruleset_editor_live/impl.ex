@@ -720,14 +720,15 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
   """
   def save(socket, state_params) do
     editor = from_params(state_params)
-    {editor, revision_string} = resolve_revision_string(socket, editor)
+    source = opened_revision(socket, editor)
+    revision_string = revision_string(editor, source)
 
     case build_bundle(editor) do
       {:ok, bundle} ->
         json = Ir.encode!(bundle)
 
         case Ir.decode(json) do
-          {:ok, _} -> draft_revision(socket, editor, revision_string, bundle, json)
+          {:ok, _} -> draft_revision(socket, editor, source, revision_string, bundle, json)
           {:error, errors} -> refuse(socket, errors, "the rule set does not verify")
         end
 
@@ -745,19 +746,17 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
   end
 
   # Revisions are immutable: saving from an existing revision drafts the next
-  # one. An operator-edited revision string wins over the bump.
-  defp resolve_revision_string(socket, editor) do
+  # one, and says which it was made from. An operator-edited revision string
+  # wins over the bump.
+  defp opened_revision(socket, editor) do
     case editor.revision_id && fetch_revision(socket, editor.revision_id) do
-      {:ok, revision} when editor.revision == revision.revision ->
-        {editor, bump_revision(revision.revision)}
-
-      {:ok, _revision} ->
-        {editor, editor.revision}
-
-      _ ->
-        {editor, editor.revision}
+      {:ok, revision} -> revision
+      _new_or_not_found -> nil
     end
   end
+
+  defp revision_string(%{revision: same}, %{revision: same}), do: bump_revision(same)
+  defp revision_string(editor, _source), do: editor.revision
 
   defp bump_revision(revision) do
     case Integer.parse(revision) do
@@ -766,7 +765,7 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
     end
   end
 
-  defp draft_revision(socket, editor, revision_string, bundle, json) do
+  defp draft_revision(socket, editor, source, revision_string, bundle, json) do
     attrs = %{
       organization_id: socket.assigns.organization_id,
       name: String.trim(editor.name),
@@ -775,7 +774,8 @@ defmodule AshCompliance.Web.RulesetEditorLive.Impl do
       combining: String.to_existing_atom(editor.combining),
       source_module: blank_to_nil(editor.source_module),
       rules_json: json,
-      content_hash: bundle.content_hash
+      content_hash: bundle.content_hash,
+      based_on_id: source && source.id
     }
 
     case apply(socket.assigns.domain, :draft_rule_set_revision, [attrs, call_opts(socket)]) do

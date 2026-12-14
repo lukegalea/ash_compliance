@@ -83,6 +83,8 @@ defmodule AshCompliance.RulesetEditorLiveTest do
       assert saved.name == reloaded.name
       assert saved.revision == "2"
       assert saved.status == :draft
+      assert saved.based_on_id == revision.id
+      assert reloaded.based_on_id == nil
 
       # Byte-identical serialization through state → Ir → encode: the round
       # trip is the editor's whole contract with the engine.
@@ -219,6 +221,36 @@ defmodule AshCompliance.RulesetEditorLiveTest do
 
       assert has_element?(view, "#ruleset-errors")
       assert %{status: :active} = get_revision(revision.id)
+    end
+  end
+
+  describe "with authors on record" do
+    defmodule OnePerson do
+      @moduledoc false
+      @behaviour AshCompliance.Authorship
+
+      # The test editors name no actor, so whoever is at one is the same person.
+      @impl true
+      def who(_actor), do: {:person, ["ann"]}
+    end
+
+    test "the person who saved the draft cannot activate it, and is told why", %{conn: conn} do
+      Application.put_env(:ash_compliance, :authorship, OnePerson)
+      on_exit(fn -> Application.delete_env(:ash_compliance, :authorship) end)
+      revision = create_revision()
+
+      {:ok, view, _html} = live(conn, "/rule-sets/#{revision.id}/editor")
+
+      for event <- ["draft", "validate", "approve", "activate"],
+          do: render_submit(view, event, %{})
+
+      [saved] =
+        @org
+        |> AshCompliance.Domain.rule_set_revisions_for_organization!(authorize?: false)
+        |> Enum.filter(&(&1.based_on_id == revision.id))
+
+      assert %{status: :approved, author_ids: ["ann"]} = saved
+      assert view |> element("#ruleset-errors") |> render() =~ "you wrote these rules"
     end
   end
 

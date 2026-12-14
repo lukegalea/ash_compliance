@@ -388,7 +388,7 @@ defmodule AshCompliance.WriteScopeTest do
       # Text that names something and is no row's id.
       names = ~w(
         control_id subject_id rule_id rule_ids scope_subject_id correlation_id source_event_id
-        source_ids reviewer_id requester_id approver_id organization_id
+        source_ids reviewer_id requester_id approver_id organization_id author_ids
       )a
 
       for resource <- Ash.Domain.Info.resources(Domain), action <- write_actions(resource) do
@@ -624,6 +624,7 @@ defmodule AshCompliance.WriteScopeTest do
          })},
         {:profile_revision, &first.(%{name: "r", profile_revision_ids: [&1]})},
         {:draft, &first.(%{name: "r", rule_set_revision_ids: [&1]})},
+        {:draft, &create.(Resources.RuleSetRevision, :draft, rule_set(%{based_on_id: &1}))},
         {:profile_revision,
          &change.(ctx.rows.a.policy_set, :set_revisions, %{profile_revision_ids: [&1]})},
         {:draft,

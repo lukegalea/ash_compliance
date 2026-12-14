@@ -18,6 +18,18 @@ Requires Elixir 1.20 or later.
 
 ### Features:
 
+- **`AshCompliance.Authorship`: somebody else puts a rule set into force.**
+  `config :ash_compliance, authorship: MyApp.ComplianceAuthorship` names a module
+  that answers who an actor is. A `RuleSetRevision` then records its authors in
+  `author_ids` (whoever drafts it, and the authors of the draft it was made from
+  or whose rules it repeats), and `activate` is refused to each of them, to a
+  caller that names no actor, and to any person when the authors are not on
+  record. `authorize?: false` does not lift it, so seeds and jobs name an actor
+  the module answers `:system` for. `refusal/2` gives the reason before the act.
+  `draft` takes `based_on_id`, which the ruleset editor fills in. Without the
+  setting nothing is recorded and nothing is refused. **Every host needs a
+  migration** for the two columns, `author_ids` and `based_on_id`, both nullable
+  (`mix ash.codegen`).
 - **`AshCompliance.RuleSet.Trial`: what a draft rule set would change.**
   `run/3` answers recorded evaluations again under a candidate bundle and types
   each control's answer: `:pass_to_fail`, `:fail_to_pass`, `:known_to_unknown`,

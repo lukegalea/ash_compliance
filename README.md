@@ -307,6 +307,25 @@ Seeds, jobs and other code with no person behind it pass `authorize?: false`, or
 an actor the module answers `:every` for. Give them one or the other before
 turning the setting on: a write that names no actor is refused.
 
+### Authors
+
+A host can have every rule set put into force by somebody who did not write it. It
+names a module that answers who an actor is:
+
+```elixir
+config :ash_compliance, authorship: MyApp.ComplianceAuthorship
+```
+
+A `RuleSetRevision` then records its authors when it is drafted, and `activate`
+is refused to each of them, whatever `authorize?:` says. The authors are whoever
+drafted it, and those of the draft it was made from. A revision with no author on
+record can be put into force only by the host's own machinery, so a person drafts
+a copy of it first. Seeds and jobs name an actor the module answers `:system` for.
+`AshCompliance.Authorship` has the rest, and what it cannot see.
+
+Without the setting nothing is recorded, and anybody who may write a revision may
+activate it.
+
 ## Installation
 
 Not yet on Hex. Requires PostgreSQL 18 with the `btree_gist` extension,
