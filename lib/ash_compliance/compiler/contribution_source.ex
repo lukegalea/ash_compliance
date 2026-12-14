@@ -11,6 +11,10 @@ defmodule AshCompliance.Compiler.ContributionSource do
   verifier checks the effective rules against. The compiler then resolves
   them through the scheme it was given. A source never decides precedence.
 
+  The order of `:contributions` means something: between two of one layer that
+  declare or edit the same rule, the scheme goes by it. A source that reads rows
+  puts them in an order of its own, and never in the one the database returns.
+
   `AshCompliance.Compiler.DatabaseSource` is the default: today's
   `RuleSetRevision` / `ProfileRevision` / `PolicyOverride` gather.
 

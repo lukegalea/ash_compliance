@@ -127,7 +127,12 @@ defmodule AshCompliance.Test.LegacyCompiler do
     # is the temporal containment read, not a wall-clock glance. Plain reads
     # are as-of-now, so an unpinned compile behaves exactly as before the
     # swap.
-    Domain.active_rule_set_revisions!(organization_id, as_of: now, authorize?: false)
+    #
+    # Not in the frozen original, which took whatever order the database gave: the order
+    # `AshCompliance.Compiler.DatabaseSource` states.
+    organization_id
+    |> Domain.active_rule_set_revisions!(as_of: now, authorize?: false)
+    |> Enum.sort_by(&{Layer.rank(&1.layer), &1.name})
   end
 
   defp profile_revisions(organization_id) do
