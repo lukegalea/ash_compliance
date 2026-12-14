@@ -7,7 +7,8 @@ defmodule AshCompliance.DefaultSchemeEquivalenceTest do
   Layering.Default), is bit-for-bit the compiler it replaced: same bundle
   struct (rules, revision string, combining, content hash), same lineage,
   same refusal messages. `AshCompliance.Test.LegacyCompiler` is a frozen copy
-  of the pre-change compiler and serves as the oracle.
+  of the pre-change compiler and serves as the oracle; only the order of the rule sets
+  is stated in it since, as it is in `AshCompliance.Compiler.DatabaseSource`.
   """
 
   use AshCompliance.DataCase, async: true

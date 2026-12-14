@@ -277,6 +277,30 @@ Requires Elixir 1.20 or later.
 
 ### Changed:
 
+- **The same rules always get the same hash.** A compile took an organization's
+  rule sets and overrides in the order the database returned them, and that order
+  reached the bundle. Rule sets now come in a stated order (layer, then the shared
+  ones first, then name, revision and id), overrides in the order they were
+  approved, and a fact that several rule sets declare gets one declaration made
+  of all of them: sensitive or tenant-scoped if any says so, every dependency, and
+  the first description and source in the order of the rule sets. A profile's
+  operations keep the order they are stored in.
+  (`AshCompliance.Compiler.DatabaseSource`.)
+
+  What an application sees after the upgrade:
+  - The next compile of an organization with several rule sets in force can give
+    another `content_hash` and `rules_hash` than before, once. It does when the
+    rows came in another order, or when the rule sets describe a shared fact
+    differently. With one rule set and no overrides, no hash moves.
+  - A trial measured before the upgrade is measured again, if its hash moved. The
+    host's own check on `rules_hash/1` says so.
+  - Nothing stored changes: a compiled bundle keeps its rules and its hash, and a
+    recorded evaluation still names the bundle it was made under.
+  - Where two rule sets of one layer declare the same rule differently, or two
+    replacements target one rule, the row order also chose which one applied. It is
+    now the first rule set by name, and the replacement approved last. Compile and
+    compare before activating a bundle if an organization has either.
+
 - The evidence archive macro's two guard statement names carry the Iron Law 10
   compile-time marker, so the law's interpolated-atom check passes with
   ash_agent_tools 9140b0dd (AST-193).

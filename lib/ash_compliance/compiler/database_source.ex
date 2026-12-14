@@ -23,10 +23,33 @@ defmodule AshCompliance.Compiler.DatabaseSource do
   its status. Nothing is written. This is how a draft is compiled for a trial
   (`AshCompliance.RuleSet.Trial`); a bundle that goes into force is compiled
   without it, from what is active.
+
+  ## The order
+
+  The same rules always get the same hash, so nothing here follows the order the
+  database returns rows in.
+
+    * Rule sets are in the order of their layer, outermost first; in one layer the
+      ones every organization shares come first, then by name, revision and id. The
+      candidate has the place it would have in force. Where two sets of one layer
+      declare the same rule, the first one's stands.
+    * Overrides are in the order they were approved, then by id. Of two
+      replacements of one rule, the later stands.
+    * Profile revisions and their operations keep the order they are stored in,
+      which a person gave them: of two refinements of one rule, the later stands.
+
+  ## A fact that several rule sets declare
+
+  The declarations must agree on type, `one_of`, absence and cardinality, or the
+  compile is refused. They are then one declaration: sensitive, and tenant-scoped,
+  when any of them says so; with the dependencies of all of them; and with the
+  first description and the first source that one of them gives, in the order of
+  the rule sets.
   """
 
   @behaviour AshCompliance.Compiler.ContributionSource
 
+  alias AshCompliance.Compiler.Layer
   alias AshCompliance.Domain
   alias AshRules.Ir
 
@@ -45,7 +68,7 @@ defmodule AshCompliance.Compiler.DatabaseSource do
          inputs = %{
            organization_id: organization_id,
            now: now,
-           rule_sets: rule_sets,
+           rule_sets: Enum.sort_by(rule_sets, &rule_set_order/1),
            profile_revisions: profile_revisions(organization_id),
            overrides: valid_overrides(organization_id, now)
          },
@@ -62,6 +85,15 @@ defmodule AshCompliance.Compiler.DatabaseSource do
   end
 
   # --- gathering ---------------------------------------------------------------
+
+  # Sorted here and not in the read, so that no database collation is in the order.
+  defp rule_set_order(revision) do
+    {Layer.rank(revision.layer), revision.organization_id != nil, revision.name,
+     revision.revision, revision.id}
+  end
+
+  defp override_order(override),
+    do: {DateTime.to_unix(override.approved_at, :microsecond), override.id}
 
   # Trusted machinery: the compile is a headless system operation (the
   # PolicyBundle compile action, a host console, a worker) — no user request
@@ -114,7 +146,9 @@ defmodule AshCompliance.Compiler.DatabaseSource do
   end
 
   defp valid_overrides(organization_id, now) do
-    Domain.valid_policy_overrides!(organization_id, now, authorize?: false)
+    organization_id
+    |> Domain.valid_policy_overrides!(now, authorize?: false)
+    |> Enum.sort_by(&override_order/1)
   end
 
   # --- decoding ------------------------------------------------------------------
@@ -172,7 +206,7 @@ defmodule AshCompliance.Compiler.DatabaseSource do
         same_name
         |> Enum.uniq_by(&{&1.type, &1.one_of, &1.missing, &1.cardinality})
         |> case do
-          [fact] -> fact
+          [_agreed] -> merge_declarations(same_name)
           _conflicting -> :conflict
         end
       end)
@@ -184,6 +218,22 @@ defmodule AshCompliance.Compiler.DatabaseSource do
       {:ok, AshRules.Ir.FactSchema.new(facts)}
     end
   end
+
+  # One declaration stays as it was written. Dependencies are a set, so those of
+  # declarations that differ are sorted.
+  defp merge_declarations([first | _] = declarations) do
+    %{
+      first
+      | description: Enum.find_value(declarations, & &1.description),
+        source: Enum.find_value(declarations, & &1.source),
+        dependencies: declarations |> Enum.map(& &1.dependencies) |> Enum.uniq() |> union(),
+        sensitive?: Enum.any?(declarations, & &1.sensitive?),
+        tenant_scoped?: Enum.any?(declarations, & &1.tenant_scoped?)
+    }
+  end
+
+  defp union([dependencies]), do: dependencies
+  defp union(lists), do: lists |> Enum.concat() |> Enum.uniq() |> Enum.sort()
 
   # Overrides are approval artifacts at the override layer. A `:waive` is an
   # exclusion; anything else is a replacement whose rule set is decoded here
