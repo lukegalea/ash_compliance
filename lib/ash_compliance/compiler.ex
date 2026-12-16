@@ -28,8 +28,10 @@ defmodule AshCompliance.Compiler do
   layer's reach, against a protected layer, or a "tighten" that is not
   strictly stronger never silently applies.
 
-  A compile that leaves a choice to the order of its rule sets still compiles, and
-  `warnings/1` and `bundle_warnings/1` name the choice (`AshCompliance.Compiler.Warnings`).
+  A compile that would leave a rule to the order of its rule sets is refused, and
+  `warnings/1` names each case so that it can be put right first
+  (`AshCompliance.Compiler.Warnings`). `bundle_warnings/1` names them for a bundle
+  compiled before the refusal.
 
   Waivers are bounded-time artifacts evaluated against the compile clock:
   expired waivers are excluded from the gather entirely, so a waiver lapsing
@@ -132,6 +134,7 @@ defmodule AshCompliance.Compiler do
     source = Keyword.get(opts, :source, DatabaseSource)
 
     with {:ok, gathered} <- source.gather(opts),
+         :ok <- refuse_left_to_order(gathered),
          context = Keyword.get(opts, :context) || Map.get(gathered, :context) || %{},
          {:ok, resolution} <- resolved(gathered.contributions, scheme, context) do
       case Verifier.verify(gathered.fact_schema, resolution.rules) do
@@ -150,6 +153,15 @@ defmodule AshCompliance.Compiler do
         {:error, errors} ->
           {:error, errors}
       end
+    end
+  end
+
+  # Rule sets that leave a rule to their order are refused, as rule sets that declare one
+  # fact differently are: nobody chose which applies.
+  defp refuse_left_to_order(gathered) do
+    case Map.get(gathered, :warnings, []) do
+      [] -> :ok
+      warnings -> {:error, Enum.map(warnings, &Warnings.refusal/1)}
     end
   end
 

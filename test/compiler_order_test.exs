@@ -170,7 +170,7 @@ defmodule AshCompliance.CompilerOrderTest do
     end
   end
 
-  test "a rule two sets of one layer declare is the one of the first by name" do
+  test "a rule two sets of one layer declare differently is refused, in either order" do
     set = fn severity ->
       bundle = TenantStrengthening.__bundle__()
       Bundle.new(Enum.map(bundle.rules, &%{&1 | severity: severity}), bundle.fact_schema)
@@ -182,8 +182,21 @@ defmodule AshCompliance.CompilerOrderTest do
     ]
 
     for sets <- permutations(sets) do
-      {bundle, lineage} = compiled(sets)
-      assert rule(bundle, "acct.balance_frozen").severity == :critical
+      org = Ecto.UUID.generate()
+      Enum.each(sets, &(org |> draft(&1) |> activate()))
+      assert {:error, [message]} = compile(org)
+      assert message =~ ~s(the rule sets "a" and "b" of the layer tenant_strengthening)
+    end
+  end
+
+  test "a rule two sets of one layer declare alike is the first one's, by name" do
+    sets = [
+      {"a", :tenant_strengthening, TenantStrengthening.__bundle__()},
+      {"b", :tenant_strengthening, TenantStrengthening.__bundle__()}
+    ]
+
+    for sets <- permutations(sets) do
+      {_bundle, lineage} = compiled(sets)
       assert Enum.map(lineage, &{&1.source, &1.rule_count}) == [{"a", 1}, {"b", 0}]
     end
   end
