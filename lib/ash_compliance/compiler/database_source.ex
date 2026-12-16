@@ -32,8 +32,8 @@ defmodule AshCompliance.Compiler.DatabaseSource do
     * Rule sets are in the order of their layer, outermost first; in one layer the
       ones every organization shares come first, then by name, revision and id. The
       candidate has the place it would have in force. Where two sets of one layer
-      declare the same rule, the first one's stands, and when they declare it
-      differently the gather says so (`AshCompliance.Compiler.Warnings`).
+      declare the same rule alike, the first one's stands; when they declare it
+      differently the compile is refused (`AshCompliance.Compiler.Warnings`).
     * Overrides are in the order they were approved, then by id. Of two
       replacements of one rule, the later stands.
     * Profile revisions and their operations keep the order they are stored in,

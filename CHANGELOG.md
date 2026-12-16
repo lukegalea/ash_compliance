@@ -32,15 +32,13 @@ Requires Elixir 1.20 or later.
   (`mix ash.codegen`).
 - **A rule that the order of the rule sets decides is named.** Two active rule sets
   of one layer that declare the same rule id differently, and two active revisions of
-  one shared rule set, still compile, and the first in the compile's order still
-  applies. Now `AshCompliance.Compiler.warnings/1` (the options of `compile/1`; with
+  one shared rule set, are named: `AshCompliance.Compiler.warnings/1` (the options of `compile/1`; with
   `candidate:` for a trial), `AshCompliance.Compiler.bundle_warnings/1` and the public
   `warnings` calculation of `PolicyBundle` name each case, with the rule, every rule set
   concerned and the one that applies (`AshCompliance.Compiler.Warnings`). The same rule
   declared alike in both, and a set of a stricter layer replacing it, give no warning.
   Nothing of a warning goes into the bundle or its hash. A `ContributionSource` may return
-  `:warnings` from `gather/1`. A later release will refuse the compile in these cases:
-  show the warnings and put the cases right first.
+  `:warnings` from `gather/1`; `compile/1` refuses those it returns (see Breaking Changes).
 - **`AshCompliance.RuleSet.Trial`: what a draft rule set would change.**
   `run/3` answers recorded evaluations again under a candidate bundle and types
   each control's answer: `:pass_to_fail`, `:fail_to_pass`, `:known_to_unknown`,
@@ -75,6 +73,22 @@ Requires Elixir 1.20 or later.
   scope nothing changes.
 
 ### Breaking Changes:
+
+- **A compile that would leave a rule to the order of the rule sets is refused.**
+  Two active rule sets of one layer that declare the same rule id differently, and
+  two active revisions of one shared rule set, made `AshCompliance.Compiler.compile/1`
+  apply the first in its order. It now returns `{:error, reasons}` naming the rule
+  and the rule sets, as for two sets that disagree about a fact, and so does the
+  `PolicyBundle` compile. `AshCompliance.Compiler.warnings/1` lists the same cases
+  without compiling. The same rule declared alike in both, and a set of a stricter
+  layer replacing it, still compile. Activating the next revision of a shared rule
+  set (no organization) now retires the one in force, as it does for an
+  organization's own: before, both stayed active.
+
+  What an application sees after the upgrade: an organization with such a pair in
+  force can no longer compile a bundle until one of the sets changes or retires.
+  Its active bundle stays in force. List the cases with `warnings/1` before you
+  upgrade.
 
 - **The ruleset editor takes its organization from the host, not the URL.** A
   request parameter could replace the organization the host passed to

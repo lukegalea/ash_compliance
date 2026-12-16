@@ -4,14 +4,14 @@
 defmodule AshCompliance.CompilerWarningsTest do
   @moduledoc """
   Two active rule sets of one layer that declare one rule differently, and two active
-  revisions of one shared rule set, still compile, and are named (`AshCompliance.Compiler.Warnings`).
+  revisions of one shared rule set, are named and refused (`AshCompliance.Compiler.Warnings`).
   """
 
   use AshCompliance.DataCase, async: true
 
   alias AshCompliance.Compiler
+  alias AshCompliance.Compiler.Warnings
   alias AshCompliance.Domain
-  alias AshCompliance.RuleSet.Trial
   alias AshCompliance.Test.RuleSets.TenantStrengthening
   alias AshCompliance.Test.Support
   alias AshRules.Ir.Bundle
@@ -55,6 +55,16 @@ defmodule AshCompliance.CompilerWarningsTest do
     warnings
   end
 
+  defp shared_revision(name, revision) do
+    %{
+      id: Ecto.UUID.generate(),
+      name: name,
+      revision: revision,
+      organization_id: nil,
+      layer: :tenant_strengthening
+    }
+  end
+
   defp names(warning), do: Enum.map(warning.rule_sets, & &1.name)
 
   describe "two rule sets of one layer that declare one rule differently" do
@@ -79,21 +89,21 @@ defmodule AshCompliance.CompilerWarningsTest do
       assert {warning.term, warning.value} == {@rule, "a 1, b 1"}
     end
 
-    test "still compile, to the bundle the first one's declaration makes" do
+    test "are refused, with both sets and the rule named" do
       org = Ecto.UUID.generate()
       active(org, "a", :tenant_strengthening, strict(:critical))
-      {:ok, alone, _lineage} = Compiler.compile(organization_id: org, now: @now)
-
       active(org, "b", :tenant_strengthening, strict(:low))
-      assert {:ok, both, _lineage} = Compiler.compile(organization_id: org, now: @now)
 
-      assert Trial.rules_hash(both) == Trial.rules_hash(alone)
-      assert [%{severity: :critical}] = both.rules
+      assert {:error, [message]} = Compiler.compile(organization_id: org, now: @now)
 
-      stored =
-        Domain.compile_policy_bundle!(%{organization_id: org, now: @now}, authorize?: false)
+      assert message ==
+               ~s(the rule sets "a" and "b" of the layer tenant_strengthening declare the rule ) <>
+                 ~s("#{@rule}" differently: declare it alike in each, or in one of them only)
 
-      assert stored.content_hash == both.content_hash
+      assert {:error, _error} =
+               Domain.compile_policy_bundle(%{organization_id: org, now: @now},
+                 authorize?: false
+               )
     end
 
     test "of three, two alike, are named together" do
@@ -125,6 +135,7 @@ defmodule AshCompliance.CompilerWarningsTest do
       active(org, "b", :tenant_strengthening, strict(:critical))
 
       assert warnings(org) == []
+      assert {:ok, _bundle, _lineage} = Compiler.compile(organization_id: org, now: @now)
     end
 
     test "for a set of another layer that declares the rule differently" do
@@ -171,14 +182,24 @@ defmodule AshCompliance.CompilerWarningsTest do
     end
   end
 
-  describe "two active revisions of one shared rule set" do
-    test "are named, and their rules are not named twice" do
+  describe "a shared rule set" do
+    test "has one active revision: activating the next retires the one in force" do
       org = Ecto.UUID.generate()
       name = "shared-#{org}"
-      active(nil, name, :tenant_strengthening, strict(:critical))
+      first = active(nil, name, :tenant_strengthening, strict(:critical))
       active(nil, name, :tenant_strengthening, strict(:low), "2")
 
-      assert [warning] = warnings(org)
+      assert Domain.get_rule_set_revision_by_id!(first.id, authorize?: false).status == :retired
+      assert warnings(org) == []
+      assert {:ok, bundle, _lineage} = Compiler.compile(organization_id: org, now: @now)
+      assert [%{severity: :low}] = bundle.rules
+    end
+
+    test "with two active revisions, made before activation retired the first, is refused" do
+      name = "shared"
+      revisions = for r <- ["2", "1"], do: shared_revision(name, r)
+
+      assert [warning] = revisions |> Enum.map(&{&1, strict(:critical)}) |> Warnings.find()
 
       assert %{
                kind: :several_active_revisions,
@@ -188,10 +209,10 @@ defmodule AshCompliance.CompilerWarningsTest do
              } = warning
 
       assert Enum.map(warning.rule_sets, & &1.revision) == ["1", "2"]
-      assert {warning.term, warning.value} == {name, "#{name} 1, #{name} 2"}
-      assert warning.message =~ ~s(2 revisions of the rule set "#{name}" are active)
+      assert {warning.term, warning.value} == {name, "shared 1, shared 2"}
 
-      assert {:ok, _bundle, _lineage} = Compiler.compile(organization_id: org, now: @now)
+      assert Warnings.refusal(warning) ==
+               ~s[2 revisions of the rule set "shared" are active ("1", "2"): retire all but one]
     end
   end
 
@@ -204,30 +225,25 @@ defmodule AshCompliance.CompilerWarningsTest do
       assert [%{rule_id: @rule} = warning] = warnings(org, candidate: other)
       assert names(warning) == ["a", "b"]
 
+      assert {:error, [_refused]} =
+               Compiler.compile(organization_id: org, now: @now, candidate: other)
+
       next = draft(org, "a", :tenant_strengthening, strict(:low), "2")
       assert warnings(org, candidate: next) == []
     end
   end
 
   describe "a stored bundle" do
-    test "names what the rule sets it was compiled from left to their order, later too" do
+    test "compiled before the refusal names what its rule sets left to their order" do
       org = Ecto.UUID.generate()
-      active(org, "a", :tenant_strengthening, strict(:critical))
+      a = active(org, "a", :tenant_strengthening, strict(:critical))
       b = active(org, "b", :tenant_strengthening, strict(:low))
 
-      bundle =
-        Domain.compile_policy_bundle!(%{organization_id: org, now: @now}, authorize?: false)
+      # The manifest of a bundle compiled from both, as a compile wrote it before.
+      bundle = %{manifest_revision: "scheme:x;rs:#{a.id},#{b.id}", organization_id: org}
 
       assert Compiler.bundle_warnings(bundle) == warnings(org)
-
-      assert [%{rule_id: @rule, term: @rule}] =
-               Ash.load!(bundle, :warnings, authorize?: false).warnings
-
-      Domain.retire_rule_set_revision!(b, authorize?: false)
-
-      # Retired now, at the house clock: today's rule sets leave nothing to their order.
-      assert Compiler.warnings(organization_id: org) == {:ok, []}
-      assert [%{rule_id: @rule}] = Compiler.bundle_warnings(bundle)
+      assert Compiler.bundle_warnings(%{bundle | organization_id: Ecto.UUID.generate()}) == []
     end
 
     test "compiled from rule sets that agree names nothing" do

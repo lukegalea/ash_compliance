@@ -14,7 +14,8 @@ defmodule AshCompliance.Resources.RuleSetRevision.Changes.RetirePredecessor do
   period `[t0, ∞)` becomes `[t0, t)` and the successor opens `[t, ∞)` —
   adjacent, so the `one_active_per_name` exclusion still guards any
   genuinely-overlapping pair (e.g. two activations of different names are
-  untouched, and an incoherent historical instant still refuses).
+  untouched, and an incoherent historical instant still refuses). A set every
+  organization shares (no organization) is succeeded in the same way.
 
   Runs in `around_transaction`, so the predecessor's retire and the
   subject's activation commit or roll back together.
@@ -33,11 +34,9 @@ defmodule AshCompliance.Resources.RuleSetRevision.Changes.RetirePredecessor do
       predecessors =
         AshCompliance.Resources.RuleSetRevision
         |> Ash.Query.filter(
-          organization_id == ^changeset.data.organization_id and
-            name == ^changeset.data.name and
-            status == :active and
-            id != ^changeset.data.id
+          name == ^changeset.data.name and status == :active and id != ^changeset.data.id
         )
+        |> same_owner(changeset.data.organization_id)
         |> Ash.read!(authorize?: false)
 
       Enum.each(predecessors, fn predecessor ->
@@ -50,6 +49,13 @@ defmodule AshCompliance.Resources.RuleSetRevision.Changes.RetirePredecessor do
       callback.(changeset)
     end)
   end
+
+  # A set every organization shares has no organization: `organization_id == nil` matches
+  # no row, and its revisions were never succeeded.
+  defp same_owner(query, nil), do: Ash.Query.filter(query, is_nil(organization_id))
+
+  defp same_owner(query, organization_id),
+    do: Ash.Query.filter(query, organization_id == ^organization_id)
 
   # The action's pinned write instant (PinWriteInstant resolves the
   # effective_at argument or the house clock before this change runs).

@@ -10,16 +10,18 @@ defmodule AshCompliance.Compiler.Warnings do
   order"): that is the same every time, but it is a choice nobody made. A warning names it:
 
     * `:rule_declared_differently`: two or more active rule sets of one layer declare one
-      rule id, and not all alike. The first one's declaration applies. Rule sets that declare
+      rule id, and not all alike. Rule sets that declare
       it alike give no warning, and neither does a set of a stricter layer that replaces it:
       that is what layers are for.
-    * `:several_active_revisions`: more than one revision of one rule set is active. Each
-      contributes; where they declare a rule differently, the first by revision applies.
-      Activation succeeds the revision in force for an organization's own rule set, so this
-      is a set every organization shares. Their rules give no `:rule_declared_differently`
+    * `:several_active_revisions`: more than one revision of one rule set is active.
+      Activation succeeds the revision in force, so this is a pair made before it did so
+      for a set every organization shares. Their rules give no `:rule_declared_differently`
       warning of their own.
 
-  A warning does not stop the compile, and nothing of it goes into the bundle or its hash.
+  `AshCompliance.Compiler.compile/1` refuses a compile that has one, with `refusal/1` for
+  each: two sets that disagree about a rule are refused as two that disagree about a fact
+  are. `AshCompliance.Compiler.warnings/1` still lists them, so a page can say what to put
+  right, and a bundle compiled before the refusal keeps its own.
 
   Each one also has a `:term` and a `:value`, which hold no words of their own, for a page
   that lists the warnings as labeled values in any language: the rule id (or the name of the
@@ -73,6 +75,18 @@ defmodule AshCompliance.Compiler.Warnings do
   def find(decoded) do
     decoded = Enum.sort_by(decoded, fn {revision, _bundle} -> order(revision) end)
     several_revisions(decoded) ++ declared_differently(decoded)
+  end
+
+  @doc "Why a compile with `warning` is refused, naming the rule and the rule sets."
+  @spec refusal(t()) :: String.t()
+  def refusal(%{kind: :rule_declared_differently} = warning) do
+    "the rule sets #{names(warning.rule_sets)} of the layer #{warning.layer} declare the rule " <>
+      "#{inspect(warning.rule_id)} differently: declare it alike in each, or in one of them only"
+  end
+
+  def refusal(%{kind: :several_active_revisions} = warning) do
+    "#{length(warning.rule_sets)} revisions of the rule set #{inspect(warning.name)} are active " <>
+      "(#{Enum.map_join(warning.rule_sets, ", ", &inspect(&1.revision))}): retire all but one"
   end
 
   @doc "The order of the compile: by layer, outermost first; shared sets first; then by name, revision and id."
