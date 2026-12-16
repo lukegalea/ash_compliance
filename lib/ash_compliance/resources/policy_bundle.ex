@@ -170,5 +170,13 @@ defmodule AshCompliance.Resources.PolicyBundle do
     calculate :decoded_bundle, :term do
       calculation({AshCompliance.Resources.PolicyBundle.DecodedBundle, []})
     end
+
+    # What the rule sets the bundle was compiled from leave to their order
+    # (`AshCompliance.Compiler.Warnings`). It reads those rule sets, so load it for a page
+    # of bundles and not in a loop.
+    calculate :warnings, {:array, :map} do
+      public?(true)
+      calculation({AshCompliance.Resources.PolicyBundle.Warnings, []})
+    end
   end
 end
