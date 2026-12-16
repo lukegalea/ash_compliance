@@ -30,6 +30,17 @@ Requires Elixir 1.20 or later.
   setting nothing is recorded and nothing is refused. **Every host needs a
   migration** for the two columns, `author_ids` and `based_on_id`, both nullable
   (`mix ash.codegen`).
+- **A rule that the order of the rule sets decides is named.** Two active rule sets
+  of one layer that declare the same rule id differently, and two active revisions of
+  one shared rule set, still compile, and the first in the compile's order still
+  applies. Now `AshCompliance.Compiler.warnings/1` (the options of `compile/1`; with
+  `candidate:` for a trial), `AshCompliance.Compiler.bundle_warnings/1` and the public
+  `warnings` calculation of `PolicyBundle` name each case, with the rule, every rule set
+  concerned and the one that applies (`AshCompliance.Compiler.Warnings`). The same rule
+  declared alike in both, and a set of a stricter layer replacing it, give no warning.
+  Nothing of a warning goes into the bundle or its hash. A `ContributionSource` may return
+  `:warnings` from `gather/1`. A later release will refuse the compile in these cases:
+  show the warnings and put the cases right first.
 - **`AshCompliance.RuleSet.Trial`: what a draft rule set would change.**
   `run/3` answers recorded evaluations again under a candidate bundle and types
   each control's answer: `:pass_to_fail`, `:fail_to_pass`, `:known_to_unknown`,

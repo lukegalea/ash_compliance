@@ -28,6 +28,9 @@ defmodule AshCompliance.Compiler do
   layer's reach, against a protected layer, or a "tighten" that is not
   strictly stronger never silently applies.
 
+  A compile that leaves a choice to the order of its rule sets still compiles, and
+  `warnings/1` and `bundle_warnings/1` name the choice (`AshCompliance.Compiler.Warnings`).
+
   Waivers are bounded-time artifacts evaluated against the compile clock:
   expired waivers are excluded from the gather entirely, so a waiver lapsing
   returns its rule to the effective bundle without any action being taken.
@@ -36,8 +39,11 @@ defmodule AshCompliance.Compiler do
   alias AshCompliance.Compiler.DatabaseSource
   alias AshCompliance.Compiler.Resolution
   alias AshCompliance.Compiler.Resolver
+  alias AshCompliance.Compiler.Warnings
+  alias AshCompliance.Domain
   alias AshCompliance.Layering
 
+  alias AshRules.Ir
   alias AshRules.Ir.Bundle
   alias AshRules.Verifier
 
@@ -146,6 +152,63 @@ defmodule AshCompliance.Compiler do
       end
     end
   end
+
+  @doc """
+  What the rule sets that `compile/1` would compile with `opts` leave to their order:
+  `{:ok, warnings}`, each an `AshCompliance.Compiler.Warnings` map with a `:message`.
+
+  It takes the options of `compile/1` and gathers as it does, so a trial lists the warnings
+  of its draft with `warnings(organization_id: org, candidate: draft)`. A source that gives
+  none has none. A gather that fails returns its error, as `compile/1` would.
+  """
+  @spec warnings(keyword()) :: {:ok, [Warnings.t()]} | {:error, String.t() | [String.t()]}
+  def warnings(opts) do
+    source = Keyword.get(opts, :source, DatabaseSource)
+
+    with {:ok, gathered} <- source.gather(opts) do
+      {:ok, Map.get(gathered, :warnings, [])}
+    end
+  end
+
+  @doc """
+  The warnings of the rule sets a stored `AshCompliance.Resources.PolicyBundle` was compiled
+  from: the revisions its manifest names, of its organization or shared, as they were when
+  it was compiled (their rules do not change after they are approved). Read in the compile's
+  trusted machinery. A bundle compiled from another source has none.
+  """
+  @spec bundle_warnings(map()) :: [Warnings.t()]
+  def bundle_warnings(%{manifest_revision: manifest, organization_id: organization_id}) do
+    ids = manifest_rule_sets(manifest)
+
+    # Trusted machinery, as the compile's own gather: the revisions a bundle of this
+    # organization names, read to say what that compile met.
+    ids
+    |> Enum.uniq()
+    |> Enum.flat_map(fn id ->
+      with {:ok, revision} <- Domain.get_rule_set_revision_by_id(id, authorize?: false),
+           true <- revision.organization_id in [nil, organization_id],
+           {:ok, bundle} <- Ir.decode(revision.rules_json) do
+        [{revision, bundle}]
+      else
+        _ -> []
+      end
+    end)
+    |> Warnings.find()
+  end
+
+  # The `rs:` part of a `DatabaseSource` manifest revision.
+  defp manifest_rule_sets(manifest) when is_binary(manifest) do
+    manifest
+    |> String.split(";")
+    |> Enum.find_value([], fn
+      "rs:" <> ids -> ids |> String.split(",", trim: true) |> Enum.filter(&uuid?/1)
+      _ -> nil
+    end)
+  end
+
+  defp manifest_rule_sets(_manifest), do: []
+
+  defp uuid?(id), do: match?({:ok, _}, Ecto.UUID.cast(id))
 
   defp resolved(contributions, scheme, context) do
     resolution = resolve(contributions, scheme, context)

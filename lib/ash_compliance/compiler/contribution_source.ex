@@ -23,8 +23,10 @@ defmodule AshCompliance.Compiler.ContributionSource do
     * `c:gather/1` — required. Receives the compile options (so a host source
       can take its own, e.g. `:job_id`). Returns `{:ok, gathered}` where
       `gathered` has `:contributions` and `:fact_schema` and may have
-      `:context` (used when the caller passes none) and anything else the
-      source's other callbacks need.
+      `:context` (used when the caller passes none), `:warnings` (what
+      `AshCompliance.Compiler.warnings/1` lists; the default source's are
+      `AshCompliance.Compiler.Warnings`) and anything else the source's other
+      callbacks need.
     * `c:revision/2` — optional. The manifest revision string stored on the
       bundle. Defaults to a digest of the scheme, context and contributing
       source ids.
@@ -38,6 +40,7 @@ defmodule AshCompliance.Compiler.ContributionSource do
           required(:contributions) => [map()],
           required(:fact_schema) => AshRules.Ir.FactSchema.t(),
           optional(:context) => AshCompliance.Layering.context(),
+          optional(:warnings) => [map()],
           optional(atom()) => term()
         }
 

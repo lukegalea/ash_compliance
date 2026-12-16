@@ -32,7 +32,8 @@ defmodule AshCompliance.Compiler.DatabaseSource do
     * Rule sets are in the order of their layer, outermost first; in one layer the
       ones every organization shares come first, then by name, revision and id. The
       candidate has the place it would have in force. Where two sets of one layer
-      declare the same rule, the first one's stands.
+      declare the same rule, the first one's stands, and when they declare it
+      differently the gather says so (`AshCompliance.Compiler.Warnings`).
     * Overrides are in the order they were approved, then by id. Of two
       replacements of one rule, the later stands.
     * Profile revisions and their operations keep the order they are stored in,
@@ -49,7 +50,7 @@ defmodule AshCompliance.Compiler.DatabaseSource do
 
   @behaviour AshCompliance.Compiler.ContributionSource
 
-  alias AshCompliance.Compiler.Layer
+  alias AshCompliance.Compiler.Warnings
   alias AshCompliance.Domain
   alias AshRules.Ir
 
@@ -72,14 +73,15 @@ defmodule AshCompliance.Compiler.DatabaseSource do
            profile_revisions: profile_revisions(organization_id),
            overrides: valid_overrides(organization_id, now)
          },
-         {:ok, adds, schema} <- decode_sources(inputs) do
+         {:ok, decoded, adds, schema} <- decode_sources(inputs) do
       {:ok,
        %{
          contributions:
            adds ++ override_contributions(inputs.overrides) ++ profile_contributions(inputs),
          fact_schema: schema,
          context: %{},
-         inputs: inputs
+         inputs: inputs,
+         warnings: Warnings.find(decoded)
        }}
     end
   end
@@ -87,10 +89,7 @@ defmodule AshCompliance.Compiler.DatabaseSource do
   # --- gathering ---------------------------------------------------------------
 
   # Sorted here and not in the read, so that no database collation is in the order.
-  defp rule_set_order(revision) do
-    {Layer.rank(revision.layer), revision.organization_id != nil, revision.name,
-     revision.revision, revision.id}
-  end
+  defp rule_set_order(revision), do: Warnings.order(revision)
 
   defp override_order(override),
     do: {DateTime.to_unix(override.approved_at, :microsecond), override.id}
@@ -189,10 +188,11 @@ defmodule AshCompliance.Compiler.DatabaseSource do
           end)
         end)
 
-      bundles = Enum.map(decoded, fn {:ok, {_, bundle}} -> bundle end)
+      decoded = Enum.map(decoded, fn {:ok, pair} -> pair end)
+      bundles = Enum.map(decoded, fn {_, bundle} -> bundle end)
 
       with {:ok, schema} <- merge_fact_schemas(bundles) do
-        {:ok, contributions, schema}
+        {:ok, decoded, contributions, schema}
       end
     end
   end
