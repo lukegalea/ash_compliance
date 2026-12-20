@@ -402,6 +402,11 @@ Issues and PRs at [github.com/lukegalea/ash_compliance](https://github.com/lukeg
 `mix compile --warnings-as-errors`, `mix test`, `mix format --check-formatted`
 and `mix credo --strict` must pass; CI runs all four.
 
+Run `bin/install-hooks` once per clone. Git then runs `.githooks/pre-push` before every push: it
+runs `scripts/pre-ci --only push`, the static checks CI runs (compile with warnings as errors,
+format, Credo and the Iron Laws judge). CI runs each static job from the same script, so the hook
+and CI check the same list.
+
 Agents: read [AGENTS.md](AGENTS.md) before you change this repository. It links the agent constitution (`AGENT_PRINCIPLES.md`).
 
 ## License
