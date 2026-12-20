@@ -25,8 +25,35 @@ env:
   MIX_ENV: test
 
 jobs:
+  # Push to main only: a push whose git tree a green run of this workflow already
+  # tested (usually the pull request it came from) skips the suites
+  # (lukegalea/ci-kit tree-dedupe). Every other event runs in full, so a pull
+  # request's required checks never skip.
+  route:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ github.event_name == 'push' && steps.dedupe.outputs.skip || 'false' }}
+      vouching-run: ${{ steps.dedupe.outputs.vouching-run }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - id: dedupe
+        uses: lukegalea/ci-kit/tree-dedupe@v1
+        with:
+          jobs-required: |
+            Iron laws judge
+            mix credo --strict
+            MIX_ENV=test mix compile --warnings-as-errors
+            mix format --check-formatted
+            mix hex.audit
+            mix test
+
   test:
     name: mix test
+    needs: route
+    if: ${{ !cancelled() && needs.route.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     services:
       # pg18: the repo's `min_pg_version/0` is 18 (Phase 0, temporal-resources
@@ -64,6 +91,8 @@ jobs:
 
   compile:
     name: MIX_ENV=test mix compile --warnings-as-errors
+    needs: route
+    if: ${{ !cancelled() && needs.route.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -76,6 +105,8 @@ jobs:
 
   format:
     name: mix format --check-formatted
+    needs: route
+    if: ${{ !cancelled() && needs.route.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -88,6 +119,8 @@ jobs:
 
   credo:
     name: mix credo --strict
+    needs: route
+    if: ${{ !cancelled() && needs.route.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -102,6 +135,8 @@ jobs:
   # retired or as carrying a security advisory (SDLC-96).
   hex-audit:
     name: mix hex.audit
+    needs: route
+    if: ${{ !cancelled() && needs.route.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -118,6 +153,8 @@ jobs:
   # hit fails, and so does a baseline entry that no longer fires.
   iron-laws:
     name: Iron laws judge
+    needs: route
+    if: ${{ !cancelled() && needs.route.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     env:
       MIX_ENV: dev
