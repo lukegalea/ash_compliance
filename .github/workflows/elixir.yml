@@ -3,7 +3,8 @@
 
 # The checks the CI runs, written out. This repository is private: the shared
 # ash-project workflow cannot go green here (its code-scanning upload requires
-# GitHub Advanced Security), so the needed subset is declared directly.
+# GitHub Advanced Security), so the needed subset is declared directly. Each
+# static job runs one step of scripts/pre-ci, the list the pre-push hook runs.
 #
 # The tests run against a real Postgres 18 with the `uuid-ossp`, `citext` and
 # (optionally) `ash_functions` extensions available. The suite's migrations
@@ -101,7 +102,7 @@ jobs:
           elixir-version: "1.20.4"
           otp-version: "27.3.4"
       - run: mix deps.get
-      - run: mix compile --force --warnings-as-errors
+      - run: scripts/pre-ci compile
 
   format:
     name: mix format --check-formatted
@@ -115,7 +116,7 @@ jobs:
           elixir-version: "1.20.4"
           otp-version: "27.3.4"
       - run: mix deps.get
-      - run: mix format --check-formatted
+      - run: scripts/pre-ci format
 
   credo:
     name: mix credo --strict
@@ -129,7 +130,7 @@ jobs:
           elixir-version: "1.20.4"
           otp-version: "27.3.4"
       - run: mix deps.get
-      - run: mix credo --strict
+      - run: scripts/pre-ci credo
 
   # Hex's own advisory check: fails on any locked package that Hex marks as
   # retired or as carrying a security advisory (SDLC-96).
@@ -145,7 +146,7 @@ jobs:
           elixir-version: "1.20.4"
           otp-version: "27.3.4"
       - run: mix deps.get
-      - run: mix hex.audit
+      - run: scripts/pre-ci hex.audit
 
   # The deterministic Iron Laws judge (`mix ash_agent.laws`, from the dev-only
   # ash_agent_tools) over lib/, at its default `likely` tier. Hits that existed
@@ -165,4 +166,4 @@ jobs:
           elixir-version: "1.20.4"
           otp-version: "27.3.4"
       - run: mix deps.get
-      - run: scripts/iron-laws.sh tree
+      - run: scripts/pre-ci iron-laws
