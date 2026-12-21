@@ -82,7 +82,7 @@ defmodule AshCompliance.Authorship do
 
   @doc "The configured module, or `nil` when nothing is recorded or refused."
   @spec configured() :: module() | nil
-  def configured, do: Application.get_env(:ash_compliance, :authorship)
+  def configured, do: ScopedEnv.get_env(:ash_compliance, :authorship)
 
   @doc """
   What the configured module answers for `actor`. An answer outside `t:who/0`, or one that

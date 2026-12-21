@@ -19,7 +19,7 @@ defmodule AshCompliance.RulesetEditorLiveTest do
   data-* attributes; what those mean is the host's business.
   """
 
-  use AshCompliance.WebConnCase, async: false
+  use AshCompliance.WebConnCase, async: true, group: :web_endpoint
 
   alias AshCompliance.Resources.{PolicyBundle, RuleSetRevision}
   alias AshCompliance.Web.TestOrg
@@ -235,8 +235,7 @@ defmodule AshCompliance.RulesetEditorLiveTest do
     end
 
     test "the person who saved the draft cannot activate it, and is told why", %{conn: conn} do
-      Application.put_env(:ash_compliance, :authorship, OnePerson)
-      on_exit(fn -> Application.delete_env(:ash_compliance, :authorship) end)
+      ScopedEnv.Test.put_env(:ash_compliance, :authorship, OnePerson)
       revision = create_revision()
 
       {:ok, view, _html} = live(conn, "/rule-sets/#{revision.id}/editor")

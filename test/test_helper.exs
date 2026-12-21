@@ -23,4 +23,5 @@ unless System.get_env("SKIP_DB") do
   Ecto.Adapters.SQL.Sandbox.mode(AshCompliance.TestRepo, :manual)
 end
 
+ScopedEnv.Test.start!()
 ExUnit.start()

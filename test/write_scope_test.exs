@@ -7,6 +7,8 @@ defmodule AshCompliance.WriteScopeTest do
   every write of every resource, when the host names an `AshCompliance.WriteScope`.
   """
 
+  # async: false: a test refutes a log line captured with `capture_log`, which another test
+  # running at the same time could print.
   use AshCompliance.DataCase, async: false
 
   require Ash.Expr

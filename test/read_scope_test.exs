@@ -7,7 +7,7 @@ defmodule AshCompliance.ReadScopeTest do
   through every read of every resource, when the host names an `AshCompliance.ReadScope`.
   """
 
-  use AshCompliance.DataCase, async: false
+  use AshCompliance.DataCase, async: true
 
   require Ash.Query
 
@@ -37,8 +37,7 @@ defmodule AshCompliance.ReadScopeTest do
   @parented [Resources.CatalogVersion, Resources.ControlRevision, Resources.ProfileRevision]
 
   setup do
-    Application.put_env(:ash_compliance, :read_scope, ByOrganization)
-    on_exit(fn -> Application.delete_env(:ash_compliance, :read_scope) end)
+    ScopedEnv.Test.put_env(:ash_compliance, :read_scope, ByOrganization)
 
     a = Ecto.UUID.generate()
     b = Ecto.UUID.generate()
@@ -228,7 +227,7 @@ defmodule AshCompliance.ReadScopeTest do
   end
 
   test "with no module configured, reads are open", ctx do
-    Application.delete_env(:ash_compliance, :read_scope)
+    ScopedEnv.Test.delete_env(:ash_compliance, :read_scope)
     for row <- ctx.rows.a ++ ctx.rows.b, do: assert(read?(row, nil))
   end
 
@@ -309,7 +308,7 @@ defmodule AshCompliance.ReadScopeTest do
             false,
             {ByOrganization, []}
           ] do
-        Application.put_env(:ash_compliance, :read_scope, setting)
+        ScopedEnv.Test.put_env(:ash_compliance, :read_scope, setting)
         assert catch_error(Ash.read(Resources.Finding, actor: ctx.reader)), inspect(setting)
         assert catch_error(Ash.count(Resources.Finding, actor: ctx.reader)), inspect(setting)
       end
@@ -365,7 +364,7 @@ defmodule AshCompliance.ReadScopeTest do
   end
 
   test "with no module configured, no write asks who the actor is", ctx do
-    Application.delete_env(:ash_compliance, :read_scope)
+    ScopedEnv.Test.delete_env(:ash_compliance, :read_scope)
     revision = find(ctx.rows.b, Resources.ControlRevision)
     finding = find(ctx.rows.b, Resources.Finding)
     grain = Map.take(finding, [:organization_id, :control_id, :subject_type, :subject_id])

@@ -113,7 +113,7 @@ defmodule AshCompliance.Ownership.Retention do
       config :ash_compliance, evidence_archive: MyApp.Compliance.ArchivedEvidence
   """
   @spec configured_archive() :: module() | nil
-  def configured_archive, do: Application.get_env(:ash_compliance, :evidence_archive)
+  def configured_archive, do: ScopedEnv.get_env(:ash_compliance, :evidence_archive)
 
   @doc """
   Moves one batch of artifacts past the hot window to the archive, verified.

@@ -90,7 +90,7 @@ defmodule AshCompliance.ReadScope do
 
   @doc "The configured module, or `nil` when reads are open."
   @spec configured() :: module() | nil
-  def configured, do: Application.get_env(:ash_compliance, :read_scope)
+  def configured, do: ScopedEnv.get_env(:ash_compliance, :read_scope)
 
   @doc """
   What the configured module answers for `actor`; `:every` when none is configured.

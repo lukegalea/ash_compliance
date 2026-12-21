@@ -63,3 +63,7 @@ config :logger, level: :warning
 config :ash_bpmn,
   decision_resolver: AshCompliance.Test.DecisionResolver,
   action_invoker: AshCompliance.Test.ActionInvoker
+
+# A test changes an :ash_compliance setting for its own process tree with
+# `ScopedEnv.Test.put_env/3`, not `Application.put_env/3`, and can then run async.
+config :scoped_env, process_overrides?: true
