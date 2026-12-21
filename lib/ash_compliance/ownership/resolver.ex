@@ -29,7 +29,7 @@ defmodule AshCompliance.Ownership.Resolver do
   """
   @spec schemes() :: %{String.t() => module()}
   def schemes,
-    do: Map.drop(Application.get_env(:ash_compliance, :reference_schemes, %{}), @builtin)
+    do: Map.drop(ScopedEnv.get_env(:ash_compliance, :reference_schemes, %{}), @builtin)
 
   @doc "Resolves `ref` relative to `root`."
   @spec resolve(term(), Path.t()) :: result()

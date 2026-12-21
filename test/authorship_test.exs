@@ -7,7 +7,7 @@ defmodule AshCompliance.AuthorshipTest do
   `AshCompliance.Authorship`.
   """
 
-  use AshCompliance.DataCase, async: false
+  use AshCompliance.DataCase, async: true
 
   require Ash.Query
 
@@ -42,12 +42,7 @@ defmodule AshCompliance.AuthorshipTest do
   @system %{machinery: true}
 
   setup do
-    Application.put_env(:ash_compliance, :authorship, Who)
-
-    on_exit(fn ->
-      Application.delete_env(:ash_compliance, :authorship)
-      Application.delete_env(:ash_compliance, :write_scope)
-    end)
+    ScopedEnv.Test.put_env(:ash_compliance, :authorship, Who)
 
     org = Ecto.UUID.generate()
     %{org: org, ann: person("ann", org), ben: person("ben", org), cat: person("cat", org)}
@@ -187,7 +182,7 @@ defmodule AshCompliance.AuthorshipTest do
     end
 
     test "another organization's person is told that it is not there", ctx do
-      Application.put_env(:ash_compliance, :write_scope, Scope)
+      ScopedEnv.Test.put_env(:ash_compliance, :write_scope, Scope)
       revision = ctx.org |> draft!(ctx.ann) |> approved!()
       elsewhere = person("ann", Ecto.UUID.generate())
 
@@ -321,7 +316,7 @@ defmodule AshCompliance.AuthorshipTest do
 
   describe "with no setting" do
     setup do
-      Application.delete_env(:ash_compliance, :authorship)
+      ScopedEnv.Test.delete_env(:ash_compliance, :authorship)
     end
 
     test "nothing is recorded and nobody is refused", ctx do

@@ -8,8 +8,8 @@ defmodule AshCompliance.OwnershipReferenceSchemeTest do
   schemes cannot be replaced, and an unconfigured scheme stays unresolvable.
   """
 
-  # The schemes are application env, which these tests set.
-  use ExUnit.Case, async: false
+  # The schemes are application env, which these tests set for themselves (`ScopedEnv.Test`).
+  use ExUnit.Case, async: true
 
   import AshCompliance.Test.OwnershipFixtures
 
@@ -30,19 +30,10 @@ defmodule AshCompliance.OwnershipReferenceSchemeTest do
   end
 
   setup do
-    previous = Application.fetch_env(:ash_compliance, :reference_schemes)
-
-    Application.put_env(:ash_compliance, :reference_schemes, %{
+    ScopedEnv.Test.put_env(:ash_compliance, :reference_schemes, %{
       "gadget" => Gadget,
       "module" => Gadget
     })
-
-    on_exit(fn ->
-      case previous do
-        {:ok, value} -> Application.put_env(:ash_compliance, :reference_schemes, value)
-        :error -> Application.delete_env(:ash_compliance, :reference_schemes)
-      end
-    end)
   end
 
   defp codes(problems, id), do: for(%{criterion: ^id, code: code} <- problems, do: code)
@@ -104,7 +95,7 @@ defmodule AshCompliance.OwnershipReferenceSchemeTest do
   end
 
   test "without configuration nothing beyond the built-in schemes resolves" do
-    Application.delete_env(:ash_compliance, :reference_schemes)
+    ScopedEnv.Test.delete_env(:ash_compliance, :reference_schemes)
 
     assert Resolver.schemes() == %{}
     assert {:error, message} = Resolver.resolve("gadget:good", File.cwd!())

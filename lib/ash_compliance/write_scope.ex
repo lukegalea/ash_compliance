@@ -104,7 +104,7 @@ defmodule AshCompliance.WriteScope do
 
   @doc "The configured module, or `nil` when writes are the host's to guard."
   @spec configured() :: module() | nil
-  def configured, do: Application.get_env(:ash_compliance, :write_scope)
+  def configured, do: ScopedEnv.get_env(:ash_compliance, :write_scope)
 
   @doc """
   What the configured module answers for `actor`; `:every` when none is configured.

@@ -18,6 +18,7 @@ Requires Elixir 1.20 or later.
 
 ### Features:
 
+- Configuration is read through `ScopedEnv.get_env/3` ([scoped_env](https://github.com/lukegalea/scoped_env)), which is `Application.get_env/3` outside a test build. A host whose test build sets `config :scoped_env, process_overrides?: true` can set `:read_scope`, `:write_scope`, `:authorship`, `:reference_schemes`, `:evidence_archive` or `:repo` for one test with `ScopedEnv.Test.put_env(:ash_compliance, key, value)`, so that test can run async.
 - **`AshCompliance.Authorship`: somebody else puts a rule set into force.**
   `config :ash_compliance, authorship: MyApp.ComplianceAuthorship` names a module
   that answers who an actor is. A `RuleSetRevision` then records its authors in

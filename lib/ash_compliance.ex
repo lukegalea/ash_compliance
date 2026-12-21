@@ -47,7 +47,7 @@ defmodule AshCompliance do
   """
   @spec repo() :: module()
   def repo do
-    Application.get_env(:ash_compliance, :repo) ||
+    ScopedEnv.get_env(:ash_compliance, :repo) ||
       raise """
       AshCompliance requires a repo. Configure it in config/config.exs:
 

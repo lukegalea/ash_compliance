@@ -11,7 +11,7 @@ defmodule AshCompliance.RulesetEditorOrganizationTest do
   beside it, because a host need not have either.
   """
 
-  use AshCompliance.WebConnCase, async: false
+  use AshCompliance.WebConnCase, async: true, group: :web_endpoint
 
   alias AshCompliance.Domain
   alias AshCompliance.Test.Support
@@ -86,8 +86,7 @@ defmodule AshCompliance.RulesetEditorOrganizationTest do
 
   defp scope(keys) do
     for key <- keys do
-      Application.put_env(:ash_compliance, key, Scope)
-      on_exit(fn -> Application.delete_env(:ash_compliance, key) end)
+      ScopedEnv.Test.put_env(:ash_compliance, key, Scope)
     end
 
     :ok
