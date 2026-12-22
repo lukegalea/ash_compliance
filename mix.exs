@@ -76,7 +76,7 @@ defmodule AshCompliance.MixProject do
       # Configuration is read through `ScopedEnv.get_env/3`, which is
       # `Application.get_env/3` unless the host's test build turns on per-test
       # overrides. Not on Hex, so pinned to a tag.
-      {:scoped_env, github: "lukegalea/scoped_env", tag: "v0.1.0"},
+      {:scoped_env, github: "lukegalea/scoped_env", tag: "v0.2.0"},
       # The forge operations the GithubBranchProtection producer reads through.
       {:ash_operations,
        github: "lukegalea/ash_operations", ref: "db6a3e598735fe753fca19410eb0c777aff3e061"},
