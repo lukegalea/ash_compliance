@@ -8,10 +8,8 @@ defmodule AshCompliance.MixProject do
   @source_url "https://github.com/lukegalea/ash_compliance"
 
   @description """
-  The compliance control plane and data plane on Ash: OSCAL-flavored catalogs,
-  profiles and waivers compiled into immutable AshRules bundles, with findings
-  projected from an event log and append-only evaluations as the auditor
-  truth.
+  Keeps compliance findings current from your events: control catalogs and rules compiled into
+  versioned bundles, with an append-only record of every evaluation.
   """
 
   def project do
@@ -136,7 +134,9 @@ defmodule AshCompliance.MixProject do
       main: "readme",
       extras: [
         {"README.md", title: "Home"},
+        "documentation/topics/what-ships.md",
         "documentation/topics/how-it-works.md",
+        "documentation/topics/access-and-scope.md",
         "documentation/topics/layering-and-combining.md",
         "documentation/topics/the-projector.md",
         "documentation/topics/oscal.md",

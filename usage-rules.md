@@ -164,7 +164,7 @@ In order, before the first compile of a host that uses this package:
 5. **No organizations? Use the single-org constant.** Tenancy here is an
    explicit `organization_id` attribute on every row — deliberately not Ash
    multitenancy, so shared catalogs (`organization_id: nil`) stay joinable.
-   Org-less hosts mirror the clinic-demo pattern: a module attribute UUID and
+   A host without organizations uses a module attribute UUID and
    `def organization_id, do: @org`, passed everywhere.
 6. **The guard path is sync-only.** Reading the active bundle and evaluating
    it needs no Oban, no projector, no supervisor. Oban is a dev/test-only dep
@@ -182,8 +182,7 @@ transition, decode the *activated* bundle, evaluate, block on
 closed when one cannot be evaluated) plus this package's audit half: on a
 pass, `record_evaluation/2` runs **after the transaction, best-effort** — a
 failed audit row is a logged warning, never a veto of a transition that
-legitimately passed. Reference implementation:
-`ClinicDemo.Scheduling.Changes.ComplianceGuard` in the clinic-demo host.
+legitimately passed.
 
 To *show* status instead of enforcing it, call
 `AshCompliance.status_for(record, organization: ..., fact_builder: ...)`. It

@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 
 # The projector
 
-## The shape
+## Declaring a projector
 
 ```elixir
 defmodule MyApp.ComplianceProjector do
@@ -27,8 +27,17 @@ defmodule MyApp.ComplianceProjector do
   end
 
   project_all [:kyc_reviewed]
+
+  def active_bundle(event) do
+    # resolve the tenant's active PolicyBundle; see the how-it-works topic
+  end
 end
 ```
+
+Every `kyc_reviewed` event hydrates the facts, evaluates the tenant's active
+bundle, updates the finding and appends a `ComplianceEvaluation`, in one
+transaction. The projector engine handles checkpoints and dead letters.
+`projection_resource` may be left out: `Finding` is the default.
 
 The grain is the finding's identity — `[organization_id, control_id,
 subject_type, subject_id]` — and it is domain-specific, so the host declares

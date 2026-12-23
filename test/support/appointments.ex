@@ -25,7 +25,7 @@ end
 defmodule AshCompliance.Test.AppointmentFacts do
   @moduledoc false
 
-  # The guard-shaped builder (see clinic-demo's ComplianceGuard): string
+  # The guard-shaped builder (see "The guard pattern" in usage-rules.md): string
   # subject — predicates travel through the control plane as JSON, where
   # subject terms are opaque — precomputed policy booleans rather than raw
   # storage, and transition context arriving through the opts.

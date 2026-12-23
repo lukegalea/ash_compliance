@@ -66,8 +66,8 @@ with machine state (5436 at time of writing; 5435 in older notes) — the devenv
 devenv shell rather than assuming a port:
 
 ```bash
-cd /home/lukegalea/ash_enterprise && devenv shell -- \
-  bash -c 'cd /home/lukegalea/ast-forks/ash_compliance && mix test'
+# from an ash_enterprise checkout, with ash_compliance beside it
+devenv shell -- bash -c 'cd ../ash_compliance && mix test'
 ```
 
 The suite needs a PostgreSQL for the `:db`-tagged tests (env vars `DB_USER`,

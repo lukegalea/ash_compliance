@@ -11,7 +11,7 @@ defmodule AshCompliance.FactBuilder do
   :patient_weight_recorded, true)`), not storage — something must translate
   the record into those probes, and that something is host code, because only
   the host knows how its records are stored and loaded. This behaviour is the
-  contract; the clinic-demo guard's `facts/1` is the reference shape.
+  contract, and a guard's own fact function can share it.
 
   ## The contract
 

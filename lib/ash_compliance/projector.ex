@@ -456,8 +456,8 @@ defmodule AshCompliance.Projector do
   #
   # Trusted machinery: the projector engine writes this inside the projection
   # transaction with no user request attached, so `authorize?: false` is
-  # deliberate here. Hosts attach policies to their own call paths (see the
-  # README); the domain interface `record_evaluation/2` is the public route.
+  # deliberate here. Hosts attach policies to their own call paths (see
+  # documentation/topics/access-and-scope.md); the domain interface `record_evaluation/2` is the public route.
   defp record_evaluation(event, current_row, bundle, result) do
     metadata = event[:metadata] || %{}
 

@@ -38,7 +38,7 @@ defmodule AshCompliance do
   engine's supervisor alongside your own. The projector list lives under
   `config :ash_events_projections, projectors: [...]` only.
 
-  See the README for the full wiring walkthrough.
+  See the README and `documentation/topics/` for the wiring.
   """
 
   @doc """
