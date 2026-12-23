@@ -71,3 +71,38 @@ The bundle hash is the only thing the two planes share. Findings and
 evaluations reference the hash; the hash identifies the exact rules, schema
 and combining algorithm that produced every outcome. Nothing in the data
 plane ever re-derives rules, and nothing in the control plane reads findings.
+
+## How it fits
+
+One compiler in the middle, one projector under it, and two artifacts that
+must never be conflated:
+
+```
+   control plane                        the compile (default scheme)
+┌──────────────────────────────┐
+│ Catalog / Controls           │   non-waivable global
+│ RuleSetRevisions (layers)    │     > global mandatory
+│ Profiles (tailoring ops)     │     > profile refinements
+│ Waivers (bounded, approved)  │     > tenant strengthening
+│ TenantPolicySets             │     > approved overrides
+└──────────────┬───────────────┘     > tenant supplements
+               │  fixed precedence, refused overreach
+               ▼
+┌──────────────────────────────────────────────────────────┐
+│ PolicyBundle — immutable, SHA-256 content-hashed,        │
+│ validate-before-activate; the only thing that evaluates  │
+└──────────────┬───────────────────────────────────────────┘
+               │  hash pinned
+               ▼
+   data plane                          the projection
+┌──────────────────────────────────────────────────────────┐
+│ event log ──► Projector ──► Findings        (the "now")  │
+│ (facts)     AshRules       ComplianceEvaluation        │
+│                             (the "why" — append-only)   │
+└──────────────────────────────────────────────────────────┘
+```
+
+The finding and the evaluation are deliberately different artifacts. The
+projection answers "is this subject compliant today"; the evaluation log
+answers "what did the engine decide, on which facts, under which bundle" —
+and no code path rewrites either.

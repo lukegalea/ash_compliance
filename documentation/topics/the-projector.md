@@ -83,3 +83,38 @@ through the projector synchronously using exactly the same public machinery
 (`upsert_grain`, `handle_event/2`, `apply_projection_ops`), inside the
 caller's transaction. Replay determinism testing is then: drain the same
 events into fresh tables twice, compare everything.
+
+## Declaring a projector
+
+Then the projector keeps the findings current from your domain events:
+
+```elixir
+defmodule MyApp.ComplianceProjector do
+  use AshCompliance.Projector,
+    name: "compliance_findings_v1",
+    event_log: MyApp.Events.Event,
+    bundle: {__MODULE__, :active_bundle, []}
+
+  grain fn event ->
+    metadata = event.metadata || %{}
+
+    %{
+      organization_id: metadata["organization_id"],
+      control_id: metadata["control_id"],
+      subject_type: metadata["subject_type"],
+      subject_id: metadata["subject_id"]
+    }
+  end
+
+  project_all [:kyc_reviewed]
+
+  def active_bundle(event) do
+    # resolve the tenant's active PolicyBundle; see the how-it-works topic
+  end
+end
+```
+
+Every `kyc_reviewed` event hydrates the facts, evaluates the tenant's active
+bundle, updates the finding (status, breach count, explanation, resolution
+timestamps) and appends a `ComplianceEvaluation` — transactionally, with
+checkpointing and dead-lettering handled by the projector engine.

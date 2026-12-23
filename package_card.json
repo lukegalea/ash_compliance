@@ -1,0 +1,97 @@
+{
+  "status": {
+    "stage": "early",
+    "note": "0.x and git only. The test suite runs against real PostgreSQL."
+  },
+  "spectrum": {
+    "rung": "declaration",
+    "note": "Rules decide from admitted facts. Missing evidence is unknown, never compliant."
+  },
+  "links": {
+    "domain_map": "https://github.com/lukegalea/ash_enterprise/blob/main/docs/DOMAIN-MAP.md",
+    "spectrum": "https://github.com/lukegalea/ash_enterprise/blob/main/docs/manifesto/08-models-observe-declarations-decide.md#the-spectrum"
+  },
+  "works_with": [
+    {
+      "package": "ash_rules",
+      "enables": "The rules themselves: bundles in, outcomes out.",
+      "evidence": "lib/ash_compliance/compiler.ex"
+    },
+    {
+      "package": "ash_events_projections",
+      "enables": "Findings kept current from your event log, with checkpoints.",
+      "evidence": "lib/ash_compliance/projector.ex"
+    },
+    {
+      "package": "ash_operations",
+      "enables": "Evidence collected from GitHub branch protection settings.",
+      "evidence": "lib/ash_compliance/evidence/producers/github_branch_protection.ex"
+    },
+    {
+      "package": "ash_bpmn",
+      "enables": "The shipped operator process templates run as processes.",
+      "evidence": "lib/ash_compliance/processes/templates.ex"
+    },
+    {
+      "package": "ash_decisions",
+      "enables": "Separation of duties and triage routing decided by the shipped DMN tables.",
+      "evidence": "lib/ash_compliance/processes/separation_of_duties.ex"
+    },
+    {
+      "package": "ash_judgments",
+      "enables": "A recorded judgment becomes an evidence artifact.",
+      "evidence": "lib/ash_compliance/resources/evidence_artifact.ex"
+    }
+  ],
+  "surfaces": [
+    {
+      "name": "`AshCompliance.Domain`",
+      "kind": "resources and code interfaces for catalogs, rule sets, bundles and findings",
+      "evidence": "lib/ash_compliance/domain.ex"
+    },
+    {
+      "name": "`AshCompliance.Compiler`, `Layering`",
+      "kind": "rule sets and profiles compiled into one bundle",
+      "evidence": "lib/ash_compliance/compiler.ex"
+    },
+    {
+      "name": "`use AshCompliance.Projector`",
+      "kind": "findings and evaluations from events",
+      "evidence": "lib/ash_compliance/projector.ex"
+    },
+    {
+      "name": "`AshCompliance.Evidence.Producer`, `FactBuilder`",
+      "kind": "behaviours the host implements",
+      "evidence": "lib/ash_compliance/evidence/producer.ex"
+    },
+    {
+      "name": "`use AshCompliance.Web.RulesetEditorLive`",
+      "kind": "LiveView: edit a rule set",
+      "evidence": "lib/ash_compliance/web/ruleset_editor_live.ex"
+    },
+    {
+      "name": "`mix ash_compliance.import_oscal`, `export_oscal`",
+      "kind": "mix tasks: OSCAL catalogs and profiles",
+      "evidence": "lib/ash_compliance/oscal.ex"
+    }
+  ],
+  "figures": [
+    {
+      "path": "documentation/assets/findings.png",
+      "alt": "Findings in ash_enterprise: each row has a control, a status, a subject, a severity and a reason; unknown rows name the missing fact and sit above noncompliant and compliant rows"
+    },
+    {
+      "path": "documentation/assets/evaluation-audit-trail.png",
+      "alt": "The evaluation log in ash_enterprise: each row has a control, an outcome, the bundle's content hash, the missing facts, the source event and the time"
+    }
+  ],
+  "example": "test/projector_drain_test.exs",
+  "limits": [
+    "There is no wire API. Exposing findings over HTTP is the host's code.",
+    "It needs PostgreSQL 18.",
+    "Reads and writes are not held to an organization until the host configures a read scope and a write scope.",
+    "The host adds Oban to run the freshness and overdue workers.",
+    "The host adds `ash_bpmn` and `ash_decisions` to run the process templates. Without the decision engine an approval is refused. `ash_decisions` requires `ash_induction`, which is source-available, not open source.",
+    "Its OSCAL assessment results never say `satisfied`."
+  ]
+}
