@@ -75,6 +75,12 @@
       "evidence": "lib/ash_compliance/oscal.ex"
     }
   ],
+  "journeys": [
+    {
+      "title": "See why a control is breached",
+      "page": "https://github.com/lukegalea/ash_enterprise/blob/main/docs/journeys/en/see_why_a_control_is_breached.md"
+    }
+  ],
   "figures": [
     {
       "path": "documentation/assets/findings.png",

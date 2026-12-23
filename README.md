@@ -127,6 +127,8 @@ writes are open across organizations until you configure them.
 
 <!-- package-card:journeys:start -->
 
+- [See why a control is breached](https://github.com/lukegalea/ash_enterprise/blob/main/docs/journeys/en/see_why_a_control_is_breached.md)
+
 ![Findings in ash_enterprise: each row has a control, a status, a subject, a severity and a reason; unknown rows name the missing fact and sit above noncompliant and compliant rows](documentation/assets/findings.png)
 
 ![The evaluation log in ash_enterprise: each row has a control, an outcome, the bundle's content hash, the missing facts, the source event and the time](documentation/assets/evaluation-audit-trail.png)
