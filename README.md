@@ -69,6 +69,7 @@ end
 - **PostgreSQL 18** with the `btree_gist` extension. Six control-plane resources are temporal. Set
   `min_pg_version` to 18 and add `btree_gist` to `installed_extensions` in your repo.
 - Elixir 1.20 or later. Ash 3.39 or later (`ash_events_projections` requires it) and `ash_postgres ~> 2.14`.
+- The resources carry policies, so your application needs a SAT solver such as `simple_sat`.
 - `ash_compliance` pins `ash_operations` to a commit. If your project also names `ash_operations`, add
   `override: true`.
 - Set the repo in `config/config.exs`, before dependencies compile. The resources bind it at compile time.

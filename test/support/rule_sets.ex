@@ -199,7 +199,7 @@ end
 defmodule AshCompliance.Test.RuleSets.AppointmentRules do
   @moduledoc """
   The appointment-shaped rule set the status query's weight story runs
-  against: the same three-rule shape the clinic-demo bundle uses — a check-in
+  against, in three rules — a check-in
   weight gate (high), completion triage (high), completion notes (medium).
   """
 

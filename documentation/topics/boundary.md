@@ -5,7 +5,8 @@ A declaration has two halves with one direction of dependency.
 - **`AshCompliance.Boundary`** declares environments and the resources in them, and
   generates the files an infrastructure repository needs. It knows nothing about audits.
   The test for what belongs here: would a team with no audit still want it? If yes, it is
-  production. See ADR 0064 in `ash_enterprise`.
+  production. See
+  [the decision record in ash_enterprise](https://github.com/lukegalea/ash_enterprise/blob/main/docs/adr/0064-production-environments-are-a-separate-domain-from-compliance.md).
 - **`AshCompliance.Boundary.Controls`** declares which environments an audit covers and
   links criteria to the resources and evidence that carry them. It reads the production
   facts and never changes them.

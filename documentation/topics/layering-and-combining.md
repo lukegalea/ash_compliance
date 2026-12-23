@@ -162,7 +162,7 @@ winning declarations, and the first refusal stops the compile
 Waivers are evaluated against the *compile clock*. A waiver is in force while
 its period contains the pinned instant — the half-open window
 `starts_at <= now < expires_at`, stored as a PostgreSQL 18 temporal period on
-the resource (Phase 3) and answered by the database, not by a hand-rolled
+the resource and answered by the database, not by a hand-rolled
 filter. Expired waivers are excluded from the gather entirely, which means a
 waiver lapsing returns its rule to the effective bundle on the next compile —
 no action required, no forgetting.
