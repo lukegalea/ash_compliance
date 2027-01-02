@@ -55,6 +55,11 @@ CI runs `mix compile --warnings-as-errors`, `mix test`,
 `mix format --check-formatted`, and `mix credo --strict`. Run all four before
 you finish.
 
+`scripts/check-usage-rules` also fails when a change to what `lib/` offers its
+callers (functions, options, actions, tasks, refusals) leaves `usage-rules.md`
+as it was. Update the rules in the same pull request; only when callers need no
+new rule, end the commit message with `Usage-rules: unchanged, <why>`.
+
 ## Development environment
 
 This repository has no devenv of its own. It borrows the shared `ash_enterprise`
