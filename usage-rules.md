@@ -287,10 +287,9 @@ control whose answer it compared, with a `kind`:
 ## Agent integration
 
 `ash_agent_tools` has **no compliance-specific tool**: its optional
-integrations are `:ash_rules` (the rules dry-evaluation tool),
-`:ash_state_machine` (the transitions tool), `:ash_bpmn` (the process tools)
-and `:ash_decisions` (the DMN decision tools) — check
-`AshAgentTools.availability/0` for what is active in a given host. This
+integrations are for other packages (`:ash_rules`, the rules dry-evaluation
+tool, is the one that matters here). `AshAgentTools.availability/0` lists them
+and says which are active in a given host. This
 package's resources are ordinary Ash resources, so agents reach them with
 the generic tools: `describe_resource`/`describe_action` for the action
 contracts, `semantic_search/2` and `context/3` to find and edit them, and
@@ -313,15 +312,35 @@ See `documentation/topics/boundary.md`.
 
 ## Pin note
 
-Not on Hex. GitHub dependency, and the repository is private:
+Not on Hex; a GitHub dependency:
 
 ```elixir
 {:ash_compliance, github: "lukegalea/ash_compliance"}
 ```
 
-`ash_rules` (itself a private GitHub dep) arrives transitively — one PAT
-covers both, but CI needs the git rewrite configured before `mix deps.get`
-(see this repo's workflow's "Give mix access to private git deps" step).
+`ash_rules` arrives with it. Both repositories are public, so no token is needed.
+
+## Reviews, sweeps and templates that ship
+
+Use these before building your own:
+
+- **Access reviews.** `AshCompliance.AccessReview.open/4`, `decide/6` and `close/3`.
+  They read and write with `authorize?: false` by default: check who may act first, or
+  pass `actor:` and `authorize?: true`.
+  Implement one `AshCompliance.AccessReview.Source` per place that grants access. A
+  source that fails or lists nobody makes the campaign `:incomplete`, and it cannot be
+  closed: fix the source, never drop it.
+- **Scheduled sweeps.** `AshCompliance.Ownership.Sweep.run/2` raises a finding for each
+  criterion whose evidence is stale; `AshCompliance.Processes.Overdue.sweep/3` does it for
+  overdue tasks. `AshCompliance.Workers.EvidenceFreshness` and `ProcessOverdue` wrap them
+  for Oban, and exist only when Oban was compiled before this package, which does not
+  declare it as a dependency. If they are missing, call the sweeps from your own worker.
+- **Process templates.** `AshCompliance.Processes.Templates.all/0` lists the BPMN
+  processes under `priv/processes/`, with the two decisions they ask under
+  `priv/decisions/`. Copy the ones you want into your own tree, bind their roles and
+  publish them through your process engine.
+- **OSCAL catalogs and profiles.** `mix ash_compliance.import_oscal` and
+  `mix ash_compliance.export_oscal`.
 
 ## The evidence archive
 
